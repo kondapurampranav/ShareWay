@@ -1,14 +1,13 @@
-// server/src/controllers/rating.controller.js
-// OWNER: See routes/rating.routes.js
-// Handles HTTP req/res — delegates all logic to rating.service.js
+const asyncHandler = require("../utils/asyncHandler");
+const ApiResponse = require("../utils/ApiResponse");
+const ratingService = require("../services/rating.service");
 
-const asyncHandler = require('../utils/asyncHandler');
-const ApiResponse = require('../utils/ApiResponse');
-// const ratingService = require('../services/rating.service');
+exports.create = asyncHandler(async (req, res) => {
+  const rating = await ratingService.createRating(req.user.id, req.body);
+  return ApiResponse.created(res, rating, "Rating submitted successfully");
+});
 
-// TODO: implement controller methods
-// Example pattern:
-// exports.list = asyncHandler(async (req, res) => {
-//   const data = await ratingService.list(req.user, req.query);
-//   ApiResponse.ok(res, data);
-// });
+exports.getUserRatings = asyncHandler(async (req, res) => {
+  const result = await ratingService.getUserRatings(req.params.id);
+  return ApiResponse.ok(res, result, "User ratings retrieved successfully");
+});
