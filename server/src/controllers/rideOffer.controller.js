@@ -1,7 +1,3 @@
-// server/src/controllers/rideOffer.controller.js
-// OWNER: Member 3
-// Handles HTTP req/res — delegates all logic to rideOffer.service.js
-
 const asyncHandler = require("../utils/asyncHandler");
 const ApiResponse = require("../utils/ApiResponse");
 const rideOfferService = require("../services/rideOffer.service");

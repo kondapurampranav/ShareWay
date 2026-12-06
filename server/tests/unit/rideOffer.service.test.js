@@ -266,10 +266,11 @@ describe("rideOffer.service", () => {
       };
 
       prisma.rideOffer.findUnique.mockResolvedValue(mockOffer);
+      prisma.rideOffer.findMany.mockResolvedValue([]);
       prisma.rideOffer.update.mockReturnValue(
         Promise.resolve({ ...mockOffer, status: RIDE_OFFER_STATUS.REJECTED })
       );
-      prisma.rideOffer.findMany.mockReturnValue(Promise.resolve([]));
+      prisma.rideRequest.update.mockReturnValue(Promise.resolve({}));
 
       const result = await rideOfferService.respondToOffer(
         mockOfferId,
@@ -278,6 +279,10 @@ describe("rideOffer.service", () => {
       );
 
       expect(prisma.$transaction).toHaveBeenCalled();
+      expect(prisma.rideRequest.update).toHaveBeenCalledWith({
+        where: { id: mockRequestId },
+        data: { status: RIDE_REQUEST_STATUS.OPEN },
+      });
       expect(result.status).toBe(RIDE_OFFER_STATUS.REJECTED);
     });
   });
@@ -287,13 +292,20 @@ describe("rideOffer.service", () => {
       const mockOffer = {
         id: mockOfferId,
         driverId: mockDriverId,
+        rideRequestId: mockRequestId,
         status: RIDE_OFFER_STATUS.PENDING,
+        rideRequest: {
+          id: mockRequestId,
+          status: RIDE_REQUEST_STATUS.OFFER_RECEIVED,
+        },
       };
 
       prisma.rideOffer.findUnique.mockResolvedValue(mockOffer);
+      prisma.rideOffer.findMany.mockResolvedValue([]);
       prisma.rideOffer.update.mockReturnValue(
         Promise.resolve({ ...mockOffer, status: RIDE_OFFER_STATUS.WITHDRAWN })
       );
+      prisma.rideRequest.update.mockReturnValue(Promise.resolve({}));
 
       const result = await rideOfferService.withdrawOffer(mockOfferId, mockDriverId);
 

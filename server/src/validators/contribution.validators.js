@@ -1,11 +1,25 @@
 // server/src/validators/contribution.validators.js
-// OWNER: See routes/contribution.routes.js
-// Uses express-validator chains. Import in the route file before the validate middleware.
+// OWNER: Member 3
 
-const { body } = require('express-validator');
+const { body, param } = require("express-validator");
+const { CONTRIBUTION_PROPOSAL_STATUS } = require("../config/constants");
 
-// TODO: implement validators
-// Example:
-// exports.contributionValidator = [
-//   body('field').notEmpty().withMessage('Field is required'),
-// ];
+exports.contributionValidator = [
+  param("bookingId").isUUID().withMessage("Invalid booking ID format"),
+  body("amount")
+    .notEmpty()
+    .withMessage("Proposed amount is required")
+    .isFloat({ min: 0 })
+    .withMessage("Proposed amount must be a non-negative number")
+    .toFloat(),
+];
+
+exports.respondProposalValidator = [
+  param("bookingId").isUUID().withMessage("Invalid booking ID format"),
+  param("id").isUUID().withMessage("Invalid proposal ID format"),
+  body("status")
+    .notEmpty()
+    .withMessage("Status is required")
+    .isIn([CONTRIBUTION_PROPOSAL_STATUS.ACCEPTED, CONTRIBUTION_PROPOSAL_STATUS.REJECTED])
+    .withMessage("Status must be ACCEPTED or REJECTED"),
+];
