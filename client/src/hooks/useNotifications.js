@@ -1,7 +1,4 @@
 // client/src/hooks/useNotifications.js
-// TODO: implement this custom hook
+// Re-exports useNotifications from NotificationContext for modular imports.
 
-export function useNotifications() {
-  // hook logic here
-  return {};
-}
+export { useNotifications } from '../context/NotificationContext';
