@@ -12,7 +12,7 @@ exports.create = asyncHandler(async (req, res) => {
   return ApiResponse.created(res, booking, "Seat requested successfully");
 });
 
-// Retrieves list of bookings for the current user.
+// Retrieves list of bookings for the authenticated user.
 exports.list = asyncHandler(async (req, res) => {
   const bookings = await bookingService.getUserBookings(req.user.id, req.query);
   return ApiResponse.ok(res, bookings, "Bookings retrieved successfully");

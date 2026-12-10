@@ -14,9 +14,7 @@ const rideOfferController = require("../controllers/rideOffer.controller");
 
 const router = Router();
 
-router.use(authenticate);
-
-// Driver offers for the request of a passenger
+// driver offers for the request of a passenger.
 router.post("/ride-requests/:requestId/offers", createRideOfferValidator, validate, rideOfferController.create);
 router.post("/", createRideOfferValidator, validate, rideOfferController.create);
 router.get("/", rideOfferController.list);

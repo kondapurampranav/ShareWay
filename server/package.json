@@ -13,9 +13,6 @@
     "prisma:seed": "node prisma/seed.js",
     "prisma:studio": "npx prisma studio"
   },
-  "prisma": {
-    "seed": "node prisma/seed.js"
-  },
   "dependencies": {
     "@prisma/client": "^5.0.0",
     "bcrypt": "^5.1.1",

@@ -16,21 +16,21 @@ const createCommute = async (driverId, commuteData) => {
     recurringScheduleId,
   } = commuteData;
 
-  const commute = await prisma.commute.create({
-    data: {
-      driverId,
-      origin,
-      destination,
-      departureTime: new Date(departureTime),
-      vehicleType,
-      totalSeats,
-      availableSeats: totalSeats,
-      contributionPerSeat,
-      status: COMMUTE_STATUS.SCHEDULED,
-      notes: notes || null,
-      recurringScheduleId: recurringScheduleId || null,
-    },
-  });
+  // const commute = await prisma.commute.create({
+  //   data: {
+  //     driverId,
+  //     origin,
+  //     destination,
+  //     departureTime: new Date(departureTime),
+  //     vehicleType,
+  //     totalSeats,
+  //     availableSeats: totalSeats,
+  //     contributionPerSeat,
+  //     status: COMMUTE_STATUS.SCHEDULED,
+  //     notes: notes || null,
+  //     recurringScheduleId: recurringScheduleId || null,
+  //   },
+  // });
   return commute;
 };
 

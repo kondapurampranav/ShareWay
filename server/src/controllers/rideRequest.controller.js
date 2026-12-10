@@ -1,7 +1,10 @@
+// server/src/controllers/rideRequest.controller.js
+// OWNER: Member 3
+// Handles HTTP req/res — delegates all logic to rideRequest.service.js
+
 const asyncHandler = require("../utils/asyncHandler");
 const ApiResponse = require("../utils/ApiResponse");
 const rideRequestService = require("../services/rideRequest.service");
-const matchingService = require("../services/matching.service");
 
 /**
  * POST /api/ride-requests
@@ -14,7 +17,7 @@ exports.create = asyncHandler(async (req, res) => {
 
 /**
  * GET /api/ride-requests
- * Retrieves passenger's own ride requests, or active requests if discover query param is present.
+ * Retrieves passenger's own ride requests, or community requests if discover query param is present.
  */
 exports.list = asyncHandler(async (req, res) => {
   if (req.query.discover === "true") {
@@ -28,13 +31,10 @@ exports.list = asyncHandler(async (req, res) => {
 
 /**
  * GET /api/ride-requests/discover
- * Members discover eligible ride requests within their community.
+ * Community members discover eligible ride requests within their community.
  */
 exports.discover = asyncHandler(async (req, res) => {
-  const requests = await rideRequestService.discoverCommunityRideRequests(
-    req.user.id,
-    req.query
-  );
+  const requests = await rideRequestService.discoverCommunityRideRequests(req.user.id, req.query);
   return ApiResponse.ok(res, requests, "Community ride requests discovered successfully");
 });
 
@@ -61,6 +61,7 @@ exports.cancel = asyncHandler(async (req, res) => {
  * Returns compatible commutes for this ride request.
  */
 exports.getMatches = asyncHandler(async (req, res) => {
-  const result = await matchingService.findMatchesForRideRequest(req.params.id);
-  return ApiResponse.ok(res, result, "Matches retrieved successfully");
+  const rideRequest = await rideRequestService.getRideRequestById(req.params.id);
+  // Matching logic can be extended via matching.service
+  return ApiResponse.ok(res, { rideRequest, matches: [] }, "Matches retrieved successfully");
 });

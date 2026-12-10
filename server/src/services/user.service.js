@@ -1,100 +1,99 @@
 // server/src/services/user.service.js
 // OWNER: Member 1
+// Business logic for user profiles and account management.
 
-const prisma = require("../config/db");
-const ApiError = require("../utils/ApiError");
+const prisma = require('../config/db');
+const ApiError = require('../utils/ApiError');
+const { sanitizeUser } = require('./auth.service');
 
-const SAFE_USER_SELECT = {
-  id: true,
-  name: true,
-  email: true,
-  phone: true,
-  role: true,
-  isActive: true,
-  avatarUrl: true,
-  createdAt: true,
-  updatedAt: true,
-};
-
-const getProfile = async (userId) => {
+/**
+ * Get profile of currently authenticated user.
+ */
+exports.getMe = async (userId) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: {
-      ...SAFE_USER_SELECT,
+    include: {
       memberships: {
         include: {
-          community: {
-            select: { id: true, name: true, domain: true },
-          },
+          community: true,
         },
       },
     },
   });
 
   if (!user) {
-    throw ApiError.notFound("User not found");
+    throw ApiError.notFound('User not found');
   }
 
-  return user;
+  return sanitizeUser(user);
 };
 
-const updateProfile = async (userId, updateData) => {
-  const data = {};
-  if (updateData.name !== undefined) data.name = updateData.name.trim();
-  if (updateData.phone !== undefined) data.phone = updateData.phone ? updateData.phone.trim() : null;
-  if (updateData.avatarUrl !== undefined) data.avatarUrl = updateData.avatarUrl || null;
+/**
+ * Update current user profile.
+ */
+exports.updateMe = async (userId, { name, phone, avatarUrl }) => {
+  const updateData = {};
+  if (name !== undefined) updateData.name = name.trim();
+  if (phone !== undefined) updateData.phone = phone ? phone.trim() : null;
+  if (avatarUrl !== undefined) updateData.avatarUrl = avatarUrl;
 
-  const updated = await prisma.user.update({
+  const user = await prisma.user.update({
     where: { id: userId },
-    data,
-    select: SAFE_USER_SELECT,
+    data: updateData,
+    include: {
+      memberships: {
+        include: {
+          community: true,
+        },
+      },
+    },
   });
 
-  return updated;
+  return sanitizeUser(user);
 };
 
-const getPublicProfile = async (userId) => {
+/**
+ * Get public profile by user ID.
+ */
+exports.getById = async (userId) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
       id: true,
       name: true,
-      role: true,
       avatarUrl: true,
-      isActive: true,
       createdAt: true,
+      memberships: {
+        where: { status: 'APPROVED' },
+        include: {
+          community: {
+            select: { id: true, name: true },
+          },
+        },
+      },
       ratingsReceived: {
         select: {
-          id: true,
           score: true,
           review: true,
           createdAt: true,
-          rater: { select: { id: true, name: true, avatarUrl: true } },
         },
-        orderBy: { createdAt: "desc" },
       },
     },
   });
 
   if (!user) {
-    throw ApiError.notFound("User not found");
+    throw ApiError.notFound('User not found');
   }
 
-  const ratings = user.ratingsReceived || [];
+  const ratingCount = user.ratingsReceived.length;
   const averageRating =
-    ratings.length > 0
-      ? Number((ratings.reduce((sum, r) => sum + r.score, 0) / ratings.length).toFixed(2))
+    ratingCount > 0
+      ? user.ratingsReceived.reduce((acc, curr) => acc + curr.score, 0) / ratingCount
       : null;
 
   return {
     ...user,
-    ratingCount: ratings.length,
-    averageRating,
+    ratingCount,
+    averageRating: averageRating ? Number(averageRating.toFixed(1)) : null,
   };
-};
-
-module.exports = {
-  getProfile,
-  updateProfile,
-  getPublicProfile,
 };

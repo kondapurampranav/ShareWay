@@ -12,18 +12,17 @@ const bookingController = require("../controllers/booking.controller");
 
 const router = Router();
 
-router.use(authenticate);
-
-// Routes for passengers
+// routes for passenger
 router.get("/search", commuteController.search);
+
+// Passenger request seat on commute
 router.post("/:id/bookings", createBookingValidator, validate, bookingController.create);
 
-// Routes for drivers
+// routes for driver
 router.get("/", commuteController.list);
-router.post("/", createCommuteValidator, validate, commuteController.create);
+router.post("/",createCommuteValidator, validate, commuteController.create);
 router.get("/:id", commuteIdParamValidator, validate, commuteController.getById);
 router.put("/:id", updateCommuteValidator, validate, commuteController.update);
-router.patch("/:id", updateCommuteValidator, validate, commuteController.update);
 router.delete("/:id", commuteIdParamValidator, validate, commuteController.cancel);
 router.get("/:id/requests", commuteIdParamValidator, validate, commuteController.listRequests);
 router.get("/:id/bookings", commuteIdParamValidator, validate, commuteController.listBookings);

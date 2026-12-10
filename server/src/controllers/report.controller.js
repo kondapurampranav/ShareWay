@@ -1,13 +1,14 @@
-const asyncHandler = require("../utils/asyncHandler");
-const ApiResponse = require("../utils/ApiResponse");
-const reportService = require("../services/report.service");
+// server/src/controllers/report.controller.js
+// OWNER: See routes/report.routes.js
+// Handles HTTP req/res — delegates all logic to report.service.js
 
-exports.submit = asyncHandler(async (req, res) => {
-  const report = await reportService.submitReport(req.user.id, req.body);
-  return ApiResponse.created(res, report, "Report submitted successfully");
-});
+const asyncHandler = require('../utils/asyncHandler');
+const ApiResponse = require('../utils/ApiResponse');
+// const reportService = require('../services/report.service');
 
-exports.myReports = asyncHandler(async (req, res) => {
-  const reports = await reportService.getMyReports(req.user.id);
-  return ApiResponse.ok(res, reports, "Reports retrieved successfully");
-});
+// TODO: implement controller methods
+// Example pattern:
+// exports.list = asyncHandler(async (req, res) => {
+//   const data = await reportService.list(req.user, req.query);
+//   ApiResponse.ok(res, data);
+// });

@@ -1,26 +1,14 @@
-const asyncHandler = require("../utils/asyncHandler");
-const ApiResponse = require("../utils/ApiResponse");
-const contributionService = require("../services/contribution.service");
+// server/src/controllers/contribution.controller.js
+// OWNER: See routes/contribution.routes.js
+// Handles HTTP req/res — delegates all logic to contribution.service.js
 
-exports.propose = asyncHandler(async (req, res) => {
-    const proposal = await contributionService.proposeContribution(
-        req.params.bookingId,
-        req.user.id,
-        req.body.amount
-    );
-    return ApiResponse.created(res, proposal, "Contribution proposal submitted successfully");
-});
+const asyncHandler = require('../utils/asyncHandler');
+const ApiResponse = require('../utils/ApiResponse');
+// const contributionService = require('../services/contribution.service');
 
-exports.respond = asyncHandler(async (req, res) => {
-    const result = await contributionService.respondToProposal(
-        req.params.bookingId,
-        req.params.id,
-        req.user.id,
-        req.body.status
-    );
-    return ApiResponse.ok(
-        res,
-        result,
-        `Contribution proposal ${req.body.status.toLowerCase()} successfully`
-    );
-});
+// TODO: implement controller methods
+// Example pattern:
+// exports.list = asyncHandler(async (req, res) => {
+//   const data = await contributionService.list(req.user, req.query);
+//   ApiResponse.ok(res, data);
+// });

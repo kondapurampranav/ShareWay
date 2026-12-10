@@ -10,11 +10,8 @@ const bookingController = require("../controllers/booking.controller");
 
 const router = Router();
 
-router.use(authenticate);
-
 // Passenger requests a seat on a commute (nested or root)
 router.post("/commutes/:commuteId/bookings", createBookingValidator, validate, bookingController.create);
-router.post("/", createBookingValidator, validate, bookingController.create);
 router.get("/", bookingController.list);
 router.get("/:id", bookingIdParamValidator, validate, bookingController.getById);
 router.patch("/:id/status", updateBookingStatusValidator, validate, bookingController.updateStatus);
