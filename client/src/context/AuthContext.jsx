@@ -3,6 +3,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import * as authService from '../services/authService';
+import { getToken, setToken, clearToken } from '../utils/tokenStorage';
 
 const AuthContext = createContext(null);
 
@@ -16,14 +17,14 @@ export function AuthProvider({ children }) {
       setUser(res.data.data);
       return res.data.data;
     } catch {
-      localStorage.removeItem('token');
+      clearToken();
       setUser(null);
       return null;
     }
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
+    const token = getToken();
     if (token) {
       refreshUser().finally(() => setLoading(false));
     } else {
@@ -31,16 +32,16 @@ export function AuthProvider({ children }) {
     }
   }, [refreshUser]);
 
-  const login = async (credentials) => {
+  const login = async (credentials, rememberMe = false) => {
     const res = await authService.login(credentials);
-    localStorage.setItem('token', res.data.data.token);
+    setToken(res.data.data.token, rememberMe);
     setUser(res.data.data.user);
     return res.data.data;
   };
 
   const register = async (userData) => {
     const res = await authService.register(userData);
-    localStorage.setItem('token', res.data.data.token);
+    setToken(res.data.data.token);
     setUser(res.data.data.user);
     return res.data.data;
   };
@@ -51,7 +52,7 @@ export function AuthProvider({ children }) {
     } catch {
       // Ignore network errors on logout
     } finally {
-      localStorage.removeItem('token');
+      clearToken();
       setUser(null);
     }
   };

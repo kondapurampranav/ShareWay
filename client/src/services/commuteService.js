@@ -1,12 +1,10 @@
 // client/src/services/commuteService.js
-// OWNER: See module map in README.
+// OWNER: Member 2 — client API calls for commutes.
 
 import api from './api';
 
-// TODO: implement API calls
-// Example:
-// export const list = (params) => api.get('/commutes', { params });
-// export const create = (data) => api.post('/commutes', data);
-// export const getById = (id) => api.get(`/commutes/${id}`);
-// export const update = (id, data) => api.put(`/commutes/${id}`, data);
-// export const remove = (id) => api.delete(`/commutes/${id}`);
+// Search available scheduled commutes (passenger discovery).
+export const search = (params) => api.get('/commutes/search', { params });
+
+// Retrieve a single commute by ID.
+export const getById = (id) => api.get(`/commutes/${id}`);

@@ -3,6 +3,7 @@
 // OWNER: Member 1 — PR required before modifying.
 
 import axios from 'axios';
+import { getToken, clearToken } from '../utils/tokenStorage';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api',
@@ -11,7 +12,7 @@ const api = axios.create({
 
 // Attach JWT token to every request
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
+  const token = getToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -27,7 +28,7 @@ api.interceptors.response.use(
       error.config?.url?.includes('/auth/register');
 
     if (error.response?.status === 401 && !isAuthRequest) {
-      localStorage.removeItem('token');
+      clearToken();
       if (window.location.pathname !== '/login') {
         window.location.href = '/login';
       }
