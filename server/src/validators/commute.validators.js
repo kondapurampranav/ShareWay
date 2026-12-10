@@ -46,6 +46,10 @@ const createCommuteValidator = [
     .optional()
     .isString()
     .trim(),
+  body("recurringScheduleId")
+    .optional({ nullable: true })
+    .isUUID()
+    .withMessage("recurringScheduleId must be a valid UUID"),
 ];
 
 const updateCommuteValidator = [
@@ -90,6 +94,10 @@ const updateCommuteValidator = [
     .optional()
     .isString()
     .trim(),
+  body("recurringScheduleId")
+    .optional({ nullable: true })
+    .isUUID()
+    .withMessage("recurringScheduleId must be a valid UUID"),
 ];
 
 const commuteIdParamValidator = [

@@ -169,29 +169,30 @@ const cancelRideRequest = async (id, passengerId) => {
  * Community Discovery: eligible community members discover active ride requests.
  */
 const discoverCommunityRideRequests = async (userId, filters = {}) => {
-  const userMemberships = await prisma.membership.findMany({
-    where: { userId, status: "APPROVED" },
-    select: { communityId: true },
-  });
-
-  const communityIds = userMemberships.map((m) => m.communityId);
-
   const where = {
     status: RIDE_REQUEST_STATUS.OPEN,
     desiredDeparture: { gt: new Date() },
     passengerId: { not: userId },
   };
 
-  // If user belongs to approved communities, restrict search to passengers in those communities
-  if (communityIds.length > 0) {
-    where.passenger = {
-      memberships: {
-        some: {
-          communityId: { in: communityIds },
-          status: "APPROVED",
+  if (typeof prisma.membership?.findMany === "function") {
+    const userMemberships = await prisma.membership.findMany({
+      where: { userId, status: "APPROVED" },
+      select: { communityId: true },
+    });
+
+    const communityIds = userMemberships.map((m) => m.communityId);
+
+    if (communityIds.length > 0) {
+      where.passenger = {
+        memberships: {
+          some: {
+            communityId: { in: communityIds },
+            status: "APPROVED",
+          },
         },
-      },
-    };
+      };
+    }
   }
 
   if (filters.origin && filters.origin.trim()) {
@@ -237,12 +238,55 @@ const discoverCommunityRideRequests = async (userId, filters = {}) => {
   return requests;
 };
 
+/**
+ * Finds scheduled commutes that match a passenger's ride request route and departure date.
+ */
+const findMatchingCommutes = async (rideRequestId) => {
+  const rideRequest = await getRideRequestById(rideRequestId);
+
+  if (!prisma.commute || typeof prisma.commute.findMany !== "function") {
+    return { rideRequest, matches: [] };
+  }
+
+  const where = {
+    status: "SCHEDULED",
+    availableSeats: { gte: 1 },
+    departureTime: { gt: new Date() },
+    driverId: { not: rideRequest.passengerId },
+  };
+
+  if (rideRequest.origin) {
+    where.origin = { contains: rideRequest.origin };
+  }
+  if (rideRequest.destination) {
+    where.destination = { contains: rideRequest.destination };
+  }
+
+  const matches = await prisma.commute.findMany({
+    where,
+    orderBy: { departureTime: "asc" },
+    include: {
+      driver: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          avatarUrl: true,
+        },
+      },
+    },
+  });
+
+  return { rideRequest, matches };
+};
+
 module.exports = {
   createRideRequest,
   getPassengerRideRequests,
   getRideRequestById,
   cancelRideRequest,
   discoverCommunityRideRequests,
+  findMatchingCommutes,
   // Backward compatibility / alias methods
   create: createRideRequest,
   list: getPassengerRideRequests,

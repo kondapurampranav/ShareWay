@@ -1,127 +1,116 @@
 // server/src/services/community.service.js
 // OWNER: Member 1
-// Business logic for community listings, memberships, and verification.
 
-const prisma = require('../config/db');
-const ApiError = require('../utils/ApiError');
-const { MEMBERSHIP_STATUS } = require('../config/constants');
+const prisma = require("../config/db");
+const ApiError = require("../utils/ApiError");
+const { MEMBERSHIP_STATUS } = require("../config/constants");
 
-/**
- * List all active communities (e.g., for selection during registration or search).
- */
-exports.list = async () => {
+const listCommunities = async () => {
   return prisma.community.findMany({
     where: { isActive: true },
-    select: {
-      id: true,
-      name: true,
-      description: true,
-      domain: true,
-      createdAt: true,
+    orderBy: { name: "asc" },
+    include: {
       _count: {
-        select: {
-          memberships: {
-            where: { status: 'APPROVED' },
-          },
-        },
+        select: { memberships: true },
       },
     },
-    orderBy: { name: 'asc' },
   });
 };
 
-/**
- * Join a community.
- */
-exports.join = async (user, communityId) => {
+const createCommunity = async ({ name, description, domain }) => {
+  const existing = await prisma.community.findUnique({
+    where: { name: name.trim() },
+  });
+  if (existing) {
+    throw ApiError.conflict("A community with this name already exists");
+  }
+
+  return prisma.community.create({
+    data: {
+      name: name.trim(),
+      description: description || null,
+      domain: domain ? domain.trim().toLowerCase() : null,
+    },
+  });
+};
+
+const joinCommunity = async (communityId, userId) => {
   const community = await prisma.community.findUnique({
     where: { id: communityId },
   });
 
   if (!community || !community.isActive) {
-    throw ApiError.notFound('Community not found or inactive');
+    throw ApiError.notFound("Community not found");
   }
 
-  // Check existing membership
   const existing = await prisma.membership.findUnique({
-    where: {
-      userId_communityId: {
-        userId: user.id,
-        communityId,
-      },
-    },
+    where: { userId_communityId: { userId, communityId } },
   });
 
   if (existing) {
-    throw ApiError.conflict(`Already requested or joined this community (Status: ${existing.status})`);
+    throw ApiError.conflict(`Membership already exists with status ${existing.status}`);
   }
 
-  // Verify domain if specified
-  let status = MEMBERSHIP_STATUS.PENDING;
-  if (community.domain) {
-    const cleanDomain = community.domain.startsWith('@')
-      ? community.domain.slice(1).toLowerCase()
-      : community.domain.toLowerCase();
-    const userDomain = user.email.split('@')[1]?.toLowerCase();
-    if (userDomain === cleanDomain) {
-      status = MEMBERSHIP_STATUS.APPROVED;
-    }
-  }
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true },
+  });
+
+  const domainMatch =
+    community.domain &&
+    user?.email &&
+    user.email.toLowerCase().endsWith(community.domain.toLowerCase());
 
   return prisma.membership.create({
     data: {
-      userId: user.id,
+      userId,
       communityId,
-      status,
-      joinedAt: status === MEMBERSHIP_STATUS.APPROVED ? new Date() : null,
+      status: domainMatch ? MEMBERSHIP_STATUS.APPROVED : MEMBERSHIP_STATUS.PENDING,
+      joinedAt: domainMatch ? new Date() : null,
     },
     include: {
-      community: true,
+      community: { select: { id: true, name: true, domain: true } },
     },
   });
 };
 
-/**
- * List members of a community.
- */
-exports.listMembers = async (communityId, { status } = {}) => {
+const listMembers = async (communityId, filters = {}) => {
+  const community = await prisma.community.findUnique({
+    where: { id: communityId },
+  });
+  if (!community) {
+    throw ApiError.notFound("Community not found");
+  }
+
   const where = { communityId };
-  if (status) {
-    where.status = status;
+  if (filters.status) {
+    where.status = filters.status;
   }
 
   return prisma.membership.findMany({
     where,
+    orderBy: { createdAt: "desc" },
     include: {
       user: {
         select: {
           id: true,
           name: true,
           email: true,
-          avatarUrl: true,
-          phone: true,
           role: true,
+          avatarUrl: true,
+          isActive: true,
         },
       },
     },
-    orderBy: { createdAt: 'desc' },
   });
 };
 
-/**
- * Update membership status (Approve, Reject, Suspend).
- */
-exports.updateMembership = async (membershipId, { status }) => {
-  if (!Object.values(MEMBERSHIP_STATUS).includes(status)) {
-    throw ApiError.badRequest('Invalid membership status');
-  }
-
+const updateMembership = async (membershipId, status) => {
   const membership = await prisma.membership.findUnique({
     where: { id: membershipId },
   });
-
   if (!membership) {
-    throw ApiError.notFound('Membership not found');
+    throw ApiError.notFound("Membership not found");
   }
 
   return prisma.membership.update({
@@ -131,10 +120,16 @@ exports.updateMembership = async (membershipId, { status }) => {
       joinedAt: status === MEMBERSHIP_STATUS.APPROVED ? new Date() : membership.joinedAt,
     },
     include: {
-      user: {
-        select: { id: true, name: true, email: true },
-      },
-      community: true,
+      user: { select: { id: true, name: true, email: true } },
+      community: { select: { id: true, name: true } },
     },
   });
+};
+
+module.exports = {
+  listCommunities,
+  createCommunity,
+  joinCommunity,
+  listMembers,
+  updateMembership,
 };

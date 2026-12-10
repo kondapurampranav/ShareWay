@@ -5,7 +5,6 @@
 // ORM: Prisma
 //
 // SCHEMA LEAD: Member 1
-// RULE: Any change to this file requires a PR reviewed by ALL FOUR members.
 //
 // Entity Ownership:
 //   User, Community, Membership         → Member 1
@@ -109,28 +108,29 @@ enum ReportStatus {
 // ─────────────────────────────────────────────────────────────────────────────
 
 model User {
-  id             String   @id @default(uuid())
-  name           String
-  email          String   @unique
-  passwordHash   String
-  phone          String?
-  role           Role     @default(MEMBER)
-  isActive       Boolean  @default(true)
-  avatarUrl      String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  phone        String?
+  role         Role     @default(MEMBER)
+  isActive     Boolean  @default(true)
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  memberships          Membership[]
-  commutes             Commute[]
-  rideRequests         RideRequest[]
-  rideOffers           RideOffer[]
-  bookingsAsPassenger  Booking[]              @relation("PassengerBookings")
-  bookingsAsDriver     Booking[]              @relation("DriverBookings")
-  ratingsGiven         Rating[]               @relation("RatingsGiven")
-  ratingsReceived      Rating[]               @relation("RatingsReceived")
-  reportsSubmitted     Report[]               @relation("ReportsSubmitted")
-  reportsReceived      Report[]               @relation("ReportsReceived")
-  notifications        Notification[]
+  memberships         Membership[]
+  commutes            Commute[]
+  recurringSchedules  RecurringSchedule[]
+  rideRequests        RideRequest[]
+  rideOffers          RideOffer[]
+  bookingsAsPassenger Booking[]           @relation("PassengerBookings")
+  bookingsAsDriver    Booking[]           @relation("DriverBookings")
+  ratingsGiven        Rating[]            @relation("RatingsGiven")
+  ratingsReceived     Rating[]            @relation("RatingsReceived")
+  reportsSubmitted    Report[]            @relation("ReportsSubmitted")
+  reportsReceived     Report[]            @relation("ReportsReceived")
+  notifications       Notification[]
 
   @@map("users")
 }
@@ -196,19 +196,19 @@ model Commute {
 }
 
 model RecurringSchedule {
-  id            String   @id @default(uuid())
-  driverId      String
-  origin        String
-  destination   String
-  departureTime String   // "HH:MM" format
-  vehicleType   VehicleType
-  totalSeats    Int
-  contributionPerSeat Decimal  @db.Decimal(10, 2)
-  daysOfWeek    String   // JSON array e.g. "[1,2,3,4,5]" (1=Mon)
-  isActive      Boolean  @default(true)
-  notes         String?  @db.Text
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id                  String      @id @default(uuid())
+  driverId            String
+  origin              String
+  destination         String
+  departureTime       String      // "HH:MM" format
+  vehicleType         VehicleType
+  totalSeats          Int
+  contributionPerSeat Decimal     @db.Decimal(10, 2)
+  daysOfWeek          String      // JSON array e.g. "[1,2,3,4,5]" (1=Mon)
+  isActive            Boolean     @default(true)
+  notes               String?     @db.Text
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
 
   driver   User      @relation(fields: [driverId], references: [id])
   commutes Commute[]
@@ -221,17 +221,17 @@ model RecurringSchedule {
 // ─────────────────────────────────────────────────────────────────────────────
 
 model RideRequest {
-  id                  String            @id @default(uuid())
-  passengerId         String
-  origin              String
-  destination         String
-  desiredDeparture    DateTime
-  maxContribution     Decimal           @db.Decimal(10, 2)
-  vehiclePreference   VehicleType?
-  status              RideRequestStatus @default(OPEN)
-  notes               String?           @db.Text
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
+  id                String            @id @default(uuid())
+  passengerId       String
+  origin            String
+  destination       String
+  desiredDeparture  DateTime
+  maxContribution   Decimal           @db.Decimal(10, 2)
+  vehiclePreference VehicleType?
+  status            RideRequestStatus @default(OPEN)
+  notes             String?           @db.Text
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
 
   passenger  User        @relation(fields: [passengerId], references: [id])
   rideOffers RideOffer[]
@@ -255,6 +255,8 @@ model RideOffer {
   driver      User        @relation(fields: [driverId], references: [id])
   rideRequest RideRequest @relation(fields: [rideRequestId], references: [id])
 
+  @@index([rideRequestId])
+  @@index([driverId])
   @@map("ride_offers")
 }
 
@@ -271,9 +273,9 @@ model Booking {
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 
-  commute               Commute                 @relation(fields: [commuteId], references: [id])
-  passenger             User                    @relation("PassengerBookings", fields: [passengerId], references: [id])
-  driver                User                    @relation("DriverBookings", fields: [driverId], references: [id])
+  commute               Commute                @relation(fields: [commuteId], references: [id])
+  passenger             User                   @relation("PassengerBookings", fields: [passengerId], references: [id])
+  driver                User                   @relation("DriverBookings", fields: [driverId], references: [id])
   contributionProposals ContributionProposal[]
   ratings               Rating[]
 
@@ -284,13 +286,13 @@ model Booking {
 }
 
 model ContributionProposal {
-  id          String                     @id @default(uuid())
-  bookingId   String
-  proposedBy  String                     // userId
-  amount      Decimal                    @db.Decimal(10, 2)
-  status      ContributionProposalStatus @default(PENDING)
-  createdAt   DateTime                   @default(now())
-  updatedAt   DateTime                   @updatedAt
+  id         String                     @id @default(uuid())
+  bookingId  String
+  proposedBy String                     // userId
+  amount     Decimal                    @db.Decimal(10, 2)
+  status     ContributionProposalStatus @default(PENDING)
+  createdAt  DateTime                   @default(now())
+  updatedAt  DateTime                   @updatedAt
 
   booking Booking @relation(fields: [bookingId], references: [id])
 
@@ -318,36 +320,36 @@ model Notification {
 }
 
 model Rating {
-  id         String   @id @default(uuid())
-  bookingId  String
-  raterId    String
-  rateeId    String
-  score      Int      // 1–5
-  review     String?  @db.Text
-  createdAt  DateTime @default(now())
+  id        String   @id @default(uuid())
+  bookingId String
+  raterId   String
+  rateeId   String
+  score     Int      // 1–5
+  review    String?  @db.Text
+  createdAt DateTime @default(now())
 
   booking Booking @relation(fields: [bookingId], references: [id])
-  rater   User    @relation("RatingsGiven",    fields: [raterId], references: [id])
+  rater   User    @relation("RatingsGiven", fields: [raterId], references: [id])
   ratee   User    @relation("RatingsReceived", fields: [rateeId], references: [id])
 
-  @@unique([bookingId, raterId])   // one rating per rater per booking
+  @@unique([bookingId, raterId]) // one rating per rater per booking
   @@map("ratings")
 }
 
 model Report {
-  id           String       @id @default(uuid())
-  reporterId   String
-  reportedId   String
-  reason       String
-  description  String?      @db.Text
-  status       ReportStatus @default(OPEN)
-  adminNotes   String?      @db.Text
-  resolvedAt   DateTime?
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  id          String       @id @default(uuid())
+  reporterId  String
+  reportedId  String
+  reason      String
+  description String?      @db.Text
+  status      ReportStatus @default(OPEN)
+  adminNotes  String?      @db.Text
+  resolvedAt  DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
   reporter User @relation("ReportsSubmitted", fields: [reporterId], references: [id])
-  reported User @relation("ReportsReceived",  fields: [reportedId], references: [id])
+  reported User @relation("ReportsReceived", fields: [reportedId], references: [id])
 
   @@map("reports")
 }

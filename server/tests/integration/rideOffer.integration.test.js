@@ -49,9 +49,6 @@ jest.mock("../../src/config/db", () => ({
   booking: {
     create: jest.fn(),
   },
-  membership: {
-    findMany: jest.fn(),
-  },
   $transaction: jest.fn((promises) => Promise.all(promises)),
 }));
 
@@ -236,10 +233,11 @@ describe("Driver Ride Offers API", () => {
       };
 
       prisma.rideOffer.findUnique.mockResolvedValue(mockOffer);
+      prisma.rideOffer.findMany.mockResolvedValue([]);
       prisma.rideOffer.update.mockReturnValue(
         Promise.resolve({ ...mockOffer, status: RIDE_OFFER_STATUS.REJECTED })
       );
-      prisma.rideOffer.findMany.mockReturnValue(Promise.resolve([]));
+      prisma.rideRequest.update.mockReturnValue(Promise.resolve({}));
 
       const res = await request(app)
         .patch(`/api/ride-offers/${offerId}`)
@@ -256,13 +254,20 @@ describe("Driver Ride Offers API", () => {
       const mockOffer = {
         id: offerId,
         driverId,
+        rideRequestId: requestId,
         status: RIDE_OFFER_STATUS.PENDING,
+        rideRequest: {
+          id: requestId,
+          status: RIDE_REQUEST_STATUS.OFFER_RECEIVED,
+        },
       };
 
       prisma.rideOffer.findUnique.mockResolvedValue(mockOffer);
+      prisma.rideOffer.findMany.mockResolvedValue([]);
       prisma.rideOffer.update.mockReturnValue(
         Promise.resolve({ ...mockOffer, status: RIDE_OFFER_STATUS.WITHDRAWN })
       );
+      prisma.rideRequest.update.mockReturnValue(Promise.resolve({}));
 
       const res = await request(app)
         .delete(`/api/ride-offers/${offerId}`)

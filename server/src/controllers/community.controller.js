@@ -1,43 +1,31 @@
-// server/src/controllers/community.controller.js
-// OWNER: Member 1
-// Handles HTTP req/res — delegates all logic to community.service.js
+const asyncHandler = require("../utils/asyncHandler");
+const ApiResponse = require("../utils/ApiResponse");
+const communityService = require("../services/community.service");
 
-const asyncHandler = require('../utils/asyncHandler');
-const ApiResponse = require('../utils/ApiResponse');
-const communityService = require('../services/community.service');
-
-/**
- * List active communities
- * GET /api/communities
- */
 exports.list = asyncHandler(async (_req, res) => {
-  const data = await communityService.list();
-  return ApiResponse.ok(res, data);
+  const communities = await communityService.listCommunities();
+  return ApiResponse.ok(res, communities, "Communities retrieved successfully");
 });
 
-/**
- * Join a community
- * POST /api/communities/:id/join
- */
+exports.create = asyncHandler(async (req, res) => {
+  const community = await communityService.createCommunity(req.body);
+  return ApiResponse.created(res, community, "Community created successfully");
+});
+
 exports.join = asyncHandler(async (req, res) => {
-  const data = await communityService.join(req.user, req.params.id);
-  return ApiResponse.created(res, data, 'Community joined or approval requested');
+  const membership = await communityService.joinCommunity(req.params.id, req.user.id);
+  return ApiResponse.created(res, membership, "Community join request submitted");
 });
 
-/**
- * List members of a community
- * GET /api/communities/:id/members
- */
 exports.listMembers = asyncHandler(async (req, res) => {
-  const data = await communityService.listMembers(req.params.id, req.query);
-  return ApiResponse.ok(res, data);
+  const members = await communityService.listMembers(req.params.id, req.query);
+  return ApiResponse.ok(res, members, "Community members retrieved successfully");
 });
 
-/**
- * Update membership status
- * PATCH /api/communities/memberships/:membershipId
- */
 exports.updateMembership = asyncHandler(async (req, res) => {
-  const data = await communityService.updateMembership(req.params.membershipId, req.body);
-  return ApiResponse.ok(res, data, 'Membership status updated successfully');
+  const membership = await communityService.updateMembership(
+    req.params.membershipId,
+    req.body.status
+  );
+  return ApiResponse.ok(res, membership, `Membership status updated to ${req.body.status}`);
 });

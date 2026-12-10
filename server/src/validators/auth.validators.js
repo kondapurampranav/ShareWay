@@ -1,53 +1,46 @@
 // server/src/validators/auth.validators.js
 // OWNER: Member 1
-// Uses express-validator chains. Import in the route file before the validate middleware.
 
-const { body } = require('express-validator');
+const { body } = require("express-validator");
 
 exports.registerValidator = [
-  body('name')
+  body("name")
     .trim()
     .notEmpty()
-    .withMessage('Name is required')
+    .withMessage("Name is required")
     .isLength({ min: 2, max: 100 })
-    .withMessage('Name must be between 2 and 100 characters'),
-
-  body('email')
+    .withMessage("Name must be between 2 and 100 characters"),
+  body("email")
     .trim()
     .notEmpty()
-    .withMessage('Email is required')
+    .withMessage("Email is required")
     .isEmail()
-    .withMessage('Must be a valid email address')
+    .withMessage("Valid email is required")
     .normalizeEmail(),
-
-  body('password')
+  body("password")
     .notEmpty()
-    .withMessage('Password is required')
+    .withMessage("Password is required")
     .isLength({ min: 6 })
-    .withMessage('Password must be at least 6 characters long'),
-
-  body('phone')
-    .optional({ checkFalsy: true })
-    .trim()
-    .isMobilePhone()
-    .withMessage('Please provide a valid phone number'),
-
-  body('communityId')
-    .optional({ checkFalsy: true })
+    .withMessage("Password must be at least 6 characters"),
+  body("phone")
+    .optional({ nullable: true })
     .isString()
-    .withMessage('Community ID must be a valid identifier'),
+    .trim(),
+  body("communityId")
+    .optional({ nullable: true })
+    .isUUID()
+    .withMessage("communityId must be a valid UUID"),
 ];
 
 exports.loginValidator = [
-  body('email')
+  body("email")
     .trim()
     .notEmpty()
-    .withMessage('Email is required')
+    .withMessage("Email is required")
     .isEmail()
-    .withMessage('Must be a valid email address')
+    .withMessage("Valid email is required")
     .normalizeEmail(),
-
-  body('password')
+  body("password")
     .notEmpty()
-    .withMessage('Password is required'),
+    .withMessage("Password is required"),
 ];

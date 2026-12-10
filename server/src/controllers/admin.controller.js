@@ -1,61 +1,33 @@
-// server/src/controllers/admin.controller.js
-// OWNER: Member 1
-// Handles HTTP req/res — delegates all logic to admin.service.js
+const asyncHandler = require("../utils/asyncHandler");
+const ApiResponse = require("../utils/ApiResponse");
+const adminService = require("../services/admin.service");
 
-const asyncHandler = require('../utils/asyncHandler');
-const ApiResponse = require('../utils/ApiResponse');
-const adminService = require('../services/admin.service');
-
-/**
- * Get administrative metrics and overview
- * GET /api/admin/stats
- */
-exports.stats = asyncHandler(async (req, res) => {
-  const data = await adminService.stats(req.user, req.query);
-  return ApiResponse.ok(res, data);
+exports.stats = asyncHandler(async (_req, res) => {
+  const stats = await adminService.getPlatformStats();
+  return ApiResponse.ok(res, stats, "Platform statistics retrieved successfully");
 });
 
-/**
- * List members with status/search filtering
- * GET /api/admin/members
- */
 exports.listMembers = asyncHandler(async (req, res) => {
-  const data = await adminService.listMembers(req.user, req.query);
-  return ApiResponse.ok(res, data);
+  const members = await adminService.listMembers(req.query);
+  return ApiResponse.ok(res, members, "Members retrieved successfully");
 });
 
-/**
- * Update member status or user role
- * PATCH /api/admin/members/:id
- */
 exports.updateMember = asyncHandler(async (req, res) => {
-  const data = await adminService.updateMember(req.user, req.params.id, req.body);
-  return ApiResponse.ok(res, data, 'Member status updated successfully');
+  const member = await adminService.updateMember(req.params.id, req.user.id, req.body);
+  return ApiResponse.ok(res, member, "Member updated successfully");
 });
 
-/**
- * List user safety and misconduct reports
- * GET /api/admin/reports
- */
 exports.listReports = asyncHandler(async (req, res) => {
-  const data = await adminService.listReports(req.user, req.query);
-  return ApiResponse.ok(res, data);
+  const reports = await adminService.listReports(req.query);
+  return ApiResponse.ok(res, reports, "Reports retrieved successfully");
 });
 
-/**
- * Update report status and administrator notes
- * PATCH /api/admin/reports/:id
- */
 exports.updateReport = asyncHandler(async (req, res) => {
-  const data = await adminService.updateReport(req.user, req.params.id, req.body);
-  return ApiResponse.ok(res, data, 'Report updated successfully');
+  const report = await adminService.updateReport(req.params.id, req.body);
+  return ApiResponse.ok(res, report, "Report updated successfully");
 });
 
-/**
- * List all rides/commutes across the platform
- * GET /api/admin/commutes
- */
 exports.listCommutes = asyncHandler(async (req, res) => {
-  const data = await adminService.listCommutes(req.user, req.query);
-  return ApiResponse.ok(res, data);
+  const commutes = await adminService.listCommutes(req.query);
+  return ApiResponse.ok(res, commutes, "All commutes retrieved successfully");
 });

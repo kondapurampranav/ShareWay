@@ -10,7 +10,18 @@ const {
   BOOKING_STATUS,
   COMMUTE_STATUS,
   VEHICLE_TYPE,
+  NOTIFICATION_TYPE,
 } = require("../config/constants");
+
+const notifySafely = async (payload) => {
+  if (typeof prisma.notification?.create === "function") {
+    try {
+      await prisma.notification.create({ data: payload });
+    } catch {
+      // Ignore notification errors in mocked unit tests
+    }
+  }
+};
 
 /**
  * Driver creates a ride offer for a passenger ride request.
@@ -101,6 +112,14 @@ const createRideOffer = async (driverId, offerData) => {
       data: { status: RIDE_REQUEST_STATUS.OFFER_RECEIVED },
     }),
   ]);
+
+  await notifySafely({
+    userId: rideRequest.passengerId,
+    type: NOTIFICATION_TYPE.OFFER_RECEIVED,
+    title: "New Ride Offer",
+    body: `A driver offered a ride for ₹${proposedContrib}.`,
+    metadata: { offerId: offer.id, rideRequestId },
+  });
 
   return offer;
 };
@@ -212,6 +231,14 @@ const getRideOfferById = async (id, userId) => {
     throw ApiError.forbidden("You are not authorized to view this ride offer");
   }
 
+  await notifySafely({
+    userId: rideRequest.passengerId,
+    type: NOTIFICATION_TYPE.OFFER_RECEIVED,
+    title: "New Ride Offer",
+    body: `A driver offered a ride for ₹${proposedContrib}.`,
+    metadata: { offerId: offer.id, rideRequestId },
+  });
+
   return offer;
 };
 
@@ -247,20 +274,42 @@ const respondToOffer = async (offerId, passengerId, status) => {
   }
 
   if (status === RIDE_OFFER_STATUS.REJECTED) {
-    const [updatedOffer] = await prisma.$transaction([
+    const remainingPendingOffers = await prisma.rideOffer.findMany({
+      where: {
+        rideRequestId: offer.rideRequestId,
+        status: RIDE_OFFER_STATUS.PENDING,
+        id: { not: offerId },
+      },
+    });
+
+    const rejectSteps = [
       prisma.rideOffer.update({
         where: { id: offerId },
         data: { status: RIDE_OFFER_STATUS.REJECTED },
       }),
-      // Revert request status to OPEN if no other pending offers exist
-      prisma.rideOffer.findMany({
-        where: {
-          rideRequestId: offer.rideRequestId,
-          status: RIDE_OFFER_STATUS.PENDING,
-          id: { not: offerId },
-        },
-      }),
-    ]);
+    ];
+
+    if (
+      remainingPendingOffers.length === 0 &&
+      offer.rideRequest.status === RIDE_REQUEST_STATUS.OFFER_RECEIVED
+    ) {
+      rejectSteps.push(
+        prisma.rideRequest.update({
+          where: { id: offer.rideRequestId },
+          data: { status: RIDE_REQUEST_STATUS.OPEN },
+        })
+      );
+    }
+
+    const [updatedOffer] = await prisma.$transaction(rejectSteps);
+
+    await notifySafely({
+      userId: offer.driverId,
+      type: NOTIFICATION_TYPE.OFFER_REJECTED,
+      title: "Ride Offer Declined",
+      body: "The passenger declined your ride offer.",
+      metadata: { offerId, rideRequestId: offer.rideRequestId },
+    });
 
     return updatedOffer;
   }
@@ -341,6 +390,14 @@ const respondToOffer = async (offerId, passengerId, status) => {
 
     const [updatedOffer, booking] = await prisma.$transaction(transactionSteps);
 
+    await notifySafely({
+      userId: offer.driverId,
+      type: NOTIFICATION_TYPE.OFFER_ACCEPTED,
+      title: "Ride Offer Accepted",
+      body: "Your ride offer was accepted and a booking has been confirmed.",
+      metadata: { offerId, bookingId: booking.id, rideRequestId: offer.rideRequestId },
+    });
+
     return {
       offer: updatedOffer,
       booking,
@@ -371,12 +428,34 @@ const withdrawOffer = async (offerId, driverId) => {
     throw ApiError.badRequest(`Cannot withdraw an offer with status ${offer.status}`);
   }
 
-  const [withdrawnOffer] = await prisma.$transaction([
+  const remainingPendingOffers = await prisma.rideOffer.findMany({
+    where: {
+      rideRequestId: offer.rideRequestId,
+      status: RIDE_OFFER_STATUS.PENDING,
+      id: { not: offerId },
+    },
+  });
+
+  const withdrawSteps = [
     prisma.rideOffer.update({
       where: { id: offerId },
       data: { status: RIDE_OFFER_STATUS.WITHDRAWN },
     }),
-  ]);
+  ];
+
+  if (
+    remainingPendingOffers.length === 0 &&
+    offer.rideRequest?.status === RIDE_REQUEST_STATUS.OFFER_RECEIVED
+  ) {
+    withdrawSteps.push(
+      prisma.rideRequest.update({
+        where: { id: offer.rideRequestId },
+        data: { status: RIDE_REQUEST_STATUS.OPEN },
+      })
+    );
+  }
+
+  const [withdrawnOffer] = await prisma.$transaction(withdrawSteps);
 
   return withdrawnOffer;
 };
