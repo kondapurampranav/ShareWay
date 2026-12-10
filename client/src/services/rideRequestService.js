@@ -1,12 +1,32 @@
 // client/src/services/rideRequestService.js
-// OWNER: See module map in README.
+// OWNER: Member 3
+// Client API service for passenger ride requests, matching, and driver ride offers.
 
 import api from './api';
 
-// TODO: implement API calls
-// Example:
-// export const list = (params) => api.get('/rideRequests', { params });
-// export const create = (data) => api.post('/rideRequests', data);
-// export const getById = (id) => api.get(`/rideRequests/${id}`);
-// export const update = (id, data) => api.put(`/rideRequests/${id}`, data);
-// export const remove = (id) => api.delete(`/rideRequests/${id}`);
+// Passenger ride requests
+export const list = (params) => api.get('/ride-requests', { params });
+
+export const discover = (params) => api.get('/ride-requests/discover', { params });
+
+export const getById = (id) => api.get(`/ride-requests/${id}`);
+
+export const create = (data) => api.post('/ride-requests', data);
+
+export const cancel = (id) => api.delete(`/ride-requests/${id}`);
+
+export const getMatches = (id) => api.get(`/ride-requests/${id}/matches`);
+
+// Ride offers
+export const getOffersForRequest = (requestId) => api.get(`/ride-requests/${requestId}/offers`);
+
+export const createOffer = (requestId, data) =>
+  api.post(`/ride-requests/${requestId}/offers`, data);
+
+export const listMyOffers = (params) => api.get('/ride-offers', { params });
+
+export const getOfferById = (id) => api.get(`/ride-offers/${id}`);
+
+export const respondToOffer = (id, status) => api.patch(`/ride-offers/${id}/status`, { status });
+
+export const withdrawOffer = (id) => api.delete(`/ride-offers/${id}`);
