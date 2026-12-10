@@ -15,7 +15,8 @@ const communityController = require("../controllers/community.controller");
 
 const router = Router();
 
-router.get("/", authenticate, communityController.list);
+// Public: allows unauthenticated users to view community list during registration
+router.get("/", communityController.list);
 router.post(
   "/",
   authenticate,
