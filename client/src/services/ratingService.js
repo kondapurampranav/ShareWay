@@ -1,12 +1,9 @@
 // client/src/services/ratingService.js
-// OWNER: See module map in README.
+// OWNER: Member 4
+// Client API service for post-ride user ratings and reviews.
 
 import api from './api';
 
-// TODO: implement API calls
-// Example:
-// export const list = (params) => api.get('/ratings', { params });
-// export const create = (data) => api.post('/ratings', data);
-// export const getById = (id) => api.get(`/ratings/${id}`);
-// export const update = (id, data) => api.put(`/ratings/${id}`, data);
-// export const remove = (id) => api.delete(`/ratings/${id}`);
+export const create = (data) => api.post('/ratings', data);
+
+export const getUserRatings = (userId) => api.get(`/ratings/users/${userId}`);

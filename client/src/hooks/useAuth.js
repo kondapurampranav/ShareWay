@@ -1,7 +1,4 @@
 // client/src/hooks/useAuth.js
-// TODO: implement this custom hook
+// Re-exports useAuth from AuthContext for modular imports.
 
-export function useAuth() {
-  // hook logic here
-  return {};
-}
+export { useAuth } from '../context/AuthContext';

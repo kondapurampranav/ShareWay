@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import AppLayout from '../../components/common/AppLayout';
 import * as authService from '../../services/authService';
 
 export default function EditProfilePage() {
@@ -39,8 +40,8 @@ export default function EditProfilePage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-white rounded-3xl shadow-sm border border-gray-100 p-8">
+    <AppLayout maxWidth="max-w-lg">
+      <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-8">
         <div className="flex items-center justify-between mb-6">
           <h1 className="text-xl font-bold text-gray-900">Edit Profile</h1>
           <Link to="/profile" className="text-xs font-semibold text-gray-500 hover:text-gray-900">
@@ -49,17 +50,18 @@ export default function EditProfilePage() {
         </div>
 
         {error && (
-          <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl">
+          <div role="alert" className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label htmlFor="edit-email" className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
               Email Address (Cannot change)
             </label>
             <input
+              id="edit-email"
               type="text"
               disabled
               value={user?.email || ''}
@@ -68,10 +70,11 @@ export default function EditProfilePage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label htmlFor="edit-name" className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
               Full Name *
             </label>
             <input
+              id="edit-name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -81,10 +84,11 @@ export default function EditProfilePage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label htmlFor="edit-phone" className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
               Phone Number
             </label>
             <input
+              id="edit-phone"
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
@@ -104,6 +108,6 @@ export default function EditProfilePage() {
           </div>
         </form>
       </div>
-    </div>
+    </AppLayout>
   );
 }

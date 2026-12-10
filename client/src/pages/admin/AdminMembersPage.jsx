@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import AdminNav from './AdminNav';
 import * as adminService from '../../services/adminService';
+import * as authService from '../../services/authService';
 
 export default function AdminMembersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -25,7 +26,18 @@ export default function AdminMembersPage() {
 
     adminService
       .getMembers(params)
-      .then((res) => setMembers(res.data.data.members || []))
+      .then((res) => {
+        const data = res.data?.data;
+        const rawList = Array.isArray(data) ? data : data?.members || [];
+        // Filter client-side by membership status if backend returned User records without status filter
+        const filtered = statusFilter
+          ? rawList.filter((item) => {
+              const memStatus = item.user ? item.status : item.memberships?.[0]?.status;
+              return !memStatus || memStatus === statusFilter;
+            })
+          : rawList;
+        setMembers(filtered);
+      })
       .catch((err) => setError(err.response?.data?.message || 'Failed to load member list.'))
       .finally(() => setLoading(false));
   };
@@ -39,9 +51,22 @@ export default function AdminMembersPage() {
     fetchMembers();
   };
 
-  const handleUpdateStatus = async (membershipId, newStatus) => {
+  const handleUpdateStatus = async (item, newStatus) => {
     try {
-      await adminService.updateMember(membershipId, { status: newStatus });
+      if (item.user) {
+        // Membership-centric endpoint (main)
+        await adminService.updateMember(item.id, { status: newStatus });
+      } else {
+        // User-centric endpoint (feature/shareway-development)
+        const membershipId = item.memberships?.[0]?.id;
+        if (membershipId) {
+          await authService.updateMembership(membershipId, { status: newStatus });
+        } else {
+          await adminService.updateMember(item.id, {
+            isActive: newStatus === 'APPROVED',
+          });
+        }
+      }
       fetchMembers();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to update member status.');
@@ -79,6 +104,7 @@ export default function AdminMembersPage() {
               return (
                 <button
                   key={tab.value}
+                  type="button"
                   onClick={() => {
                     setStatusFilter(tab.value);
                     setSearchParams(tab.value ? { status: tab.value } : {});
@@ -114,7 +140,7 @@ export default function AdminMembersPage() {
         </div>
 
         {error && (
-          <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+          <div role="alert" className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
             {error}
           </div>
         )}
@@ -141,85 +167,100 @@ export default function AdminMembersPage() {
                     </td>
                   </tr>
                 ) : members.length > 0 ? (
-                  members.map((m) => (
-                    <tr key={m.id} className="hover:bg-gray-50/50">
-                      <td className="py-3.5 px-5">
-                        <div className="font-semibold text-gray-900">{m.user.name}</div>
-                        <div className="text-xs text-gray-400">{m.user.email}</div>
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <span className="font-medium text-gray-800">{m.community.name}</span>
-                        {m.community.domain && (
-                          <span className="text-xs text-gray-400 block">{m.community.domain}</span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-5 text-xs text-gray-500">
-                        {m.user.phone || '—'}
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <span className="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded-md font-medium">
-                          {m.user.role}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <span
-                          className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
-                            m.status === 'APPROVED'
-                              ? 'bg-green-100 text-green-700'
-                              : m.status === 'PENDING'
-                              ? 'bg-amber-100 text-amber-700'
-                              : m.status === 'SUSPENDED'
-                              ? 'bg-rose-100 text-rose-700'
-                              : 'bg-gray-100 text-gray-600'
-                          }`}
-                        >
-                          {m.status}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-5 text-right space-x-2">
-                        {m.status === 'PENDING' && (
-                          <>
+                  members.map((m) => {
+                    const userObj = m.user || m;
+                    const membershipObj = m.user ? m : m.memberships?.[0];
+                    const communityObj = m.community || membershipObj?.community;
+                    const displayStatus =
+                      membershipObj?.status || (userObj.isActive === false ? 'SUSPENDED' : 'APPROVED');
+
+                    return (
+                      <tr key={m.id} className="hover:bg-gray-50/50">
+                        <td className="py-3.5 px-5">
+                          <div className="font-semibold text-gray-900">{userObj.name}</div>
+                          <div className="text-xs text-gray-400">{userObj.email}</div>
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <span className="font-medium text-gray-800">
+                            {communityObj?.name || '—'}
+                          </span>
+                          {communityObj?.domain && (
+                            <span className="text-xs text-gray-400 block">{communityObj.domain}</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-5 text-xs text-gray-500">
+                          {userObj.phone || '—'}
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <span className="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded-md font-medium">
+                            {userObj.role}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <span
+                            className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
+                              displayStatus === 'APPROVED'
+                                ? 'bg-green-100 text-green-700'
+                                : displayStatus === 'PENDING'
+                                ? 'bg-amber-100 text-amber-700'
+                                : displayStatus === 'SUSPENDED'
+                                ? 'bg-rose-100 text-rose-700'
+                                : 'bg-gray-100 text-gray-600'
+                            }`}
+                          >
+                            {displayStatus}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right space-x-2">
+                          {displayStatus === 'PENDING' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateStatus(m, 'APPROVED')}
+                                className="text-xs bg-green-600 hover:bg-green-700 text-white font-medium px-2.5 py-1 rounded-lg transition"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateStatus(m, 'REJECTED')}
+                                className="text-xs bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium px-2.5 py-1 rounded-lg transition"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                          {displayStatus === 'APPROVED' && (
                             <button
-                              onClick={() => handleUpdateStatus(m.id, 'APPROVED')}
-                              className="text-xs bg-green-600 hover:bg-green-700 text-white font-medium px-2.5 py-1 rounded-lg transition"
+                              type="button"
+                              onClick={() => handleUpdateStatus(m, 'SUSPENDED')}
+                              className="text-xs bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-medium px-2.5 py-1 rounded-lg transition"
                             >
-                              Approve
+                              Suspend
                             </button>
+                          )}
+                          {displayStatus === 'SUSPENDED' && (
                             <button
-                              onClick={() => handleUpdateStatus(m.id, 'REJECTED')}
-                              className="text-xs bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium px-2.5 py-1 rounded-lg transition"
+                              type="button"
+                              onClick={() => handleUpdateStatus(m, 'APPROVED')}
+                              className="text-xs bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 font-medium px-2.5 py-1 rounded-lg transition"
                             >
-                              Reject
+                              Reactivate
                             </button>
-                          </>
-                        )}
-                        {m.status === 'APPROVED' && (
-                          <button
-                            onClick={() => handleUpdateStatus(m.id, 'SUSPENDED')}
-                            className="text-xs bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-medium px-2.5 py-1 rounded-lg transition"
-                          >
-                            Suspend
-                          </button>
-                        )}
-                        {m.status === 'SUSPENDED' && (
-                          <button
-                            onClick={() => handleUpdateStatus(m.id, 'APPROVED')}
-                            className="text-xs bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 font-medium px-2.5 py-1 rounded-lg transition"
-                          >
-                            Reactivate
-                          </button>
-                        )}
-                        {m.status === 'REJECTED' && (
-                          <button
-                            onClick={() => handleUpdateStatus(m.id, 'APPROVED')}
-                            className="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-medium px-2.5 py-1 rounded-lg transition"
-                          >
-                            Re-approve
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                          )}
+                          {displayStatus === 'REJECTED' && (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateStatus(m, 'APPROVED')}
+                              className="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-medium px-2.5 py-1 rounded-lg transition"
+                            >
+                              Re-approve
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 ) : (
                   <tr>
                     <td colSpan="6" className="py-12 text-center text-sm text-gray-400">
