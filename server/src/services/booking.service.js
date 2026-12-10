@@ -204,28 +204,43 @@ const updateBookingStatus = async (id, userId, newStatus) => {
       throw ApiError.badRequest(`Only PENDING bookings can be accepted (current: ${booking.status})`);
     }
 
-    // Refresh commute to check current available seats
-    const currentCommute = await prisma.commute.findUnique({
-      where: { id: booking.commuteId },
-    });
-
-    if (!currentCommute || currentCommute.availableSeats < booking.seatsBooked) {
+    // Friendly pre-check; the conditional updates inside the transaction are the real guard.
+    if (booking.commute && booking.commute.availableSeats < booking.seatsBooked) {
       throw ApiError.badRequest("Not enough available seats to accept this booking");
     }
 
-    const [updatedBooking] = await prisma.$transaction([
-      prisma.booking.update({
-        where: { id },
+    const updatedBooking = await prisma.$transaction(async (tx) => {
+      // Claim PENDING -> ACCEPTED atomically so concurrent accepts cannot both succeed.
+      const statusClaim = await tx.booking.updateMany({
+        where: { id, status: BOOKING_STATUS.PENDING },
         data: { status: BOOKING_STATUS.ACCEPTED },
-        include: { commute: true },
-      }),
-      prisma.commute.update({
-        where: { id: booking.commuteId },
+      });
+
+      if (statusClaim.count === 0) {
+        throw ApiError.badRequest("Only PENDING bookings can be accepted");
+      }
+
+      // Claim the seats only if enough are still available. Throwing rolls back the
+      // status change above, so racing accepts cannot oversell the commute.
+      const seatClaim = await tx.commute.updateMany({
+        where: {
+          id: booking.commuteId,
+          availableSeats: { gte: booking.seatsBooked },
+        },
         data: {
           availableSeats: { decrement: booking.seatsBooked },
         },
-      }),
-    ]);
+      });
+
+      if (seatClaim.count === 0) {
+        throw ApiError.badRequest("Not enough available seats to accept this booking");
+      }
+
+      return tx.booking.findUnique({
+        where: { id },
+        include: { commute: true },
+      });
+    });
 
     await notifySafely({
       userId: booking.passengerId,
@@ -247,10 +262,20 @@ const updateBookingStatus = async (id, userId, newStatus) => {
       throw ApiError.badRequest(`Only PENDING bookings can be rejected (current: ${booking.status})`);
     }
 
-    const updatedBooking = await prisma.booking.update({
-      where: { id },
-      data: { status: BOOKING_STATUS.REJECTED },
-      include: { commute: true },
+    const updatedBooking = await prisma.$transaction(async (tx) => {
+      const statusClaim = await tx.booking.updateMany({
+        where: { id, status: BOOKING_STATUS.PENDING },
+        data: { status: BOOKING_STATUS.REJECTED },
+      });
+
+      if (statusClaim.count === 0) {
+        throw ApiError.badRequest("Only PENDING bookings can be rejected");
+      }
+
+      return tx.booking.findUnique({
+        where: { id },
+        include: { commute: true },
+      });
     });
 
     await notifySafely({
@@ -277,25 +302,54 @@ const updateBookingStatus = async (id, userId, newStatus) => {
       throw ApiError.badRequest(`Cannot cancel a booking with status ${booking.status}`);
     }
 
-    // If it was already accepted, restore the seats to the commute
-    if (booking.status === BOOKING_STATUS.ACCEPTED) {
-      const [updatedBooking] = await prisma.$transaction([
-        prisma.booking.update({
-          where: { id },
+    const { updatedBooking, releasedSeats } = await prisma.$transaction(async (tx) => {
+      // Try the higher-value transition first: cancelling an ACCEPTED booking also
+      // releases its seats, while a PENDING booking never held any.
+      const acceptedClaim = await tx.booking.updateMany({
+        where: { id, status: BOOKING_STATUS.ACCEPTED },
+        data: {
+          status: BOOKING_STATUS.CANCELLED,
+          cancelledAt: new Date(),
+        },
+      });
+
+      let seatCount = 0;
+
+      if (acceptedClaim.count === 1) {
+        seatCount = booking.seatsBooked;
+
+        // Restore the seats held by the accepted booking.
+        await tx.commute.update({
+          where: { id: booking.commuteId },
+          data: {
+            availableSeats: { increment: seatCount },
+          },
+        });
+      } else {
+        // Claim the PENDING -> CANCELLED transition atomically so a double cancel
+        // (or a concurrent accept) cannot corrupt the booking state.
+        const pendingClaim = await tx.booking.updateMany({
+          where: { id, status: BOOKING_STATUS.PENDING },
           data: {
             status: BOOKING_STATUS.CANCELLED,
             cancelledAt: new Date(),
           },
-          include: { commute: true },
-        }),
-        prisma.commute.update({
-          where: { id: booking.commuteId },
-          data: {
-            availableSeats: { increment: booking.seatsBooked },
-          },
-        }),
-      ]);
+        });
 
+        if (pendingClaim.count === 0) {
+          throw ApiError.badRequest("Booking can no longer be cancelled");
+        }
+      }
+
+      const cancelledBooking = await tx.booking.findUnique({
+        where: { id },
+        include: { commute: true },
+      });
+
+      return { updatedBooking: cancelledBooking, releasedSeats: seatCount };
+    });
+
+    if (releasedSeats > 0) {
       await notifySafely({
         userId: userId === booking.passengerId ? booking.driverId : booking.passengerId,
         type: NOTIFICATION_TYPE.BOOKING_CANCELLED,
@@ -303,19 +357,7 @@ const updateBookingStatus = async (id, userId, newStatus) => {
         body: "An accepted booking was cancelled.",
         metadata: { bookingId: id, commuteId: booking.commuteId },
       });
-
-      return updatedBooking;
     }
-
-    // If PENDING, just cancel without seat adjustment
-    const updatedBooking = await prisma.booking.update({
-      where: { id },
-      data: {
-        status: BOOKING_STATUS.CANCELLED,
-        cancelledAt: new Date(),
-      },
-      include: { commute: true },
-    });
 
     return updatedBooking;
   }
@@ -342,13 +384,25 @@ const completeBooking = async (id, userId) => {
     throw ApiError.badRequest(`Only ACCEPTED bookings can be marked as completed (current: ${booking.status})`);
   }
 
-  const updatedBooking = await prisma.booking.update({
-    where: { id },
-    data: {
-      status: BOOKING_STATUS.COMPLETED,
-      completedAt: new Date(),
-    },
-    include: { commute: true },
+  const updatedBooking = await prisma.$transaction(async (tx) => {
+    // Conditional transition prevents completing a booking that was cancelled/
+    // changed concurrently.
+    const statusClaim = await tx.booking.updateMany({
+      where: { id, status: BOOKING_STATUS.ACCEPTED },
+      data: {
+        status: BOOKING_STATUS.COMPLETED,
+        completedAt: new Date(),
+      },
+    });
+
+    if (statusClaim.count === 0) {
+      throw ApiError.badRequest("Only ACCEPTED bookings can be marked as completed");
+    }
+
+    return tx.booking.findUnique({
+      where: { id },
+      include: { commute: true },
+    });
   });
 
   return updatedBooking;

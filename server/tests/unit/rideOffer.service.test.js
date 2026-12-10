@@ -12,29 +12,38 @@ const {
   COMMUTE_STATUS,
 } = require("../../src/config/constants");
 
-jest.mock("../../src/config/db", () => ({
-  rideRequest: {
-    findUnique: jest.fn(),
-    update: jest.fn(),
-  },
-  rideOffer: {
-    create: jest.fn(),
-    findFirst: jest.fn(),
-    findUnique: jest.fn(),
-    findMany: jest.fn(),
-    update: jest.fn(),
-    updateMany: jest.fn(),
-  },
-  commute: {
-    findUnique: jest.fn(),
-    create: jest.fn(),
-    update: jest.fn(),
-  },
-  booking: {
-    create: jest.fn(),
-  },
-  $transaction: jest.fn((promises) => Promise.all(promises)),
-}));
+jest.mock("../../src/config/db", () => {
+  const mockPrisma = {
+    rideRequest: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    rideOffer: {
+      create: jest.fn(),
+      findFirst: jest.fn(),
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    commute: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    booking: {
+      create: jest.fn(),
+    },
+  };
+
+  mockPrisma.$transaction = jest.fn((arg) =>
+    typeof arg === "function" ? arg(mockPrisma) : Promise.all(arg)
+  );
+
+  return mockPrisma;
+});
 
 describe("rideOffer.service", () => {
   const mockDriverId = "driver-uuid-111";
@@ -165,13 +174,6 @@ describe("rideOffer.service", () => {
         },
       };
 
-      prisma.rideOffer.findUnique.mockResolvedValue(mockOffer);
-      prisma.commute.findUnique.mockResolvedValue({
-        id: mockCommuteId,
-        status: COMMUTE_STATUS.SCHEDULED,
-        availableSeats: 2,
-      });
-
       const updatedOffer = { ...mockOffer, status: RIDE_OFFER_STATUS.ACCEPTED };
       const createdBooking = {
         id: "booking-123",
@@ -182,11 +184,19 @@ describe("rideOffer.service", () => {
         agreedContribution: 45.0,
       };
 
-      prisma.rideOffer.update.mockReturnValue(Promise.resolve(updatedOffer));
-      prisma.booking.create.mockReturnValue(Promise.resolve(createdBooking));
-      prisma.rideRequest.update.mockReturnValue(Promise.resolve({}));
+      prisma.rideOffer.findUnique
+        .mockResolvedValueOnce(mockOffer)
+        .mockResolvedValueOnce(updatedOffer);
+      prisma.commute.findUnique.mockResolvedValue({
+        id: mockCommuteId,
+        status: COMMUTE_STATUS.SCHEDULED,
+        availableSeats: 2,
+      });
+
       prisma.rideOffer.updateMany.mockReturnValue(Promise.resolve({ count: 1 }));
-      prisma.commute.update.mockReturnValue(Promise.resolve({}));
+      prisma.rideRequest.updateMany.mockReturnValue(Promise.resolve({ count: 1 }));
+      prisma.commute.updateMany.mockReturnValue(Promise.resolve({ count: 1 }));
+      prisma.booking.create.mockReturnValue(Promise.resolve(createdBooking));
 
       const result = await rideOfferService.respondToOffer(
         mockOfferId,
@@ -195,6 +205,14 @@ describe("rideOffer.service", () => {
       );
 
       expect(prisma.$transaction).toHaveBeenCalled();
+      expect(prisma.commute.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: mockCommuteId,
+          status: COMMUTE_STATUS.SCHEDULED,
+          availableSeats: { gte: 1 },
+        },
+        data: { availableSeats: { decrement: 1 } },
+      });
       expect(result.offer.status).toBe(RIDE_OFFER_STATUS.ACCEPTED);
       expect(result.booking.status).toBe(BOOKING_STATUS.ACCEPTED);
     });
@@ -227,6 +245,41 @@ describe("rideOffer.service", () => {
         statusCode: 400,
         message: "Linked commute has no available seats remaining",
       });
+    });
+
+    test("rejects acceptance if another acceptance claimed the last seat first", async () => {
+      const mockOffer = {
+        id: mockOfferId,
+        driverId: mockDriverId,
+        rideRequestId: mockRequestId,
+        proposedContrib: 45.0,
+        commuteId: mockCommuteId,
+        status: RIDE_OFFER_STATUS.PENDING,
+        rideRequest: {
+          id: mockRequestId,
+          passengerId: mockPassengerId,
+          status: RIDE_REQUEST_STATUS.OFFER_RECEIVED,
+        },
+      };
+
+      prisma.rideOffer.findUnique.mockResolvedValue(mockOffer);
+      prisma.commute.findUnique.mockResolvedValue({
+        id: mockCommuteId,
+        status: COMMUTE_STATUS.SCHEDULED,
+        availableSeats: 1,
+      });
+      prisma.rideOffer.updateMany.mockResolvedValue({ count: 1 });
+      prisma.rideRequest.updateMany.mockResolvedValue({ count: 1 });
+      // Simulate a concurrent acceptance that took the last seat.
+      prisma.commute.updateMany.mockResolvedValueOnce({ count: 0 });
+
+      await expect(
+        rideOfferService.respondToOffer(mockOfferId, mockPassengerId, RIDE_OFFER_STATUS.ACCEPTED)
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Linked commute is no longer available",
+      });
+      expect(prisma.booking.create).not.toHaveBeenCalled();
     });
 
     test("throws 403 if non-passenger attempts to accept/reject offer", async () => {

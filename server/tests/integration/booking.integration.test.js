@@ -18,26 +18,34 @@ app.use("/api/commutes", commuteRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use(errorHandler);
 
-jest.mock("../../src/config/db", () => ({
-  user: {
-    findUnique: jest.fn(),
-  },
-  commute: {
-    create: jest.fn(),
-    findMany: jest.fn(),
-    findUnique: jest.fn(),
-    update: jest.fn(),
-  },
-  booking: {
-    create: jest.fn(),
-    findFirst: jest.fn(),
-    findUnique: jest.fn(),
-    findMany: jest.fn(),
-    update: jest.fn(),
-    updateMany: jest.fn(),
-  },
-  $transaction: jest.fn((promises) => Promise.all(promises)),
-}));
+jest.mock("../../src/config/db", () => {
+  const mockPrisma = {
+    user: {
+      findUnique: jest.fn(),
+    },
+    commute: {
+      create: jest.fn(),
+      findMany: jest.fn(),
+      findUnique: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    booking: {
+      create: jest.fn(),
+      findFirst: jest.fn(),
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+  };
+
+  mockPrisma.$transaction = jest.fn((arg) =>
+    typeof arg === "function" ? arg(mockPrisma) : Promise.all(arg)
+  );
+
+  return mockPrisma;
+});
 
 describe("Commute Discovery & Booking API", () => {
   const passengerId = "c3b2e1a0-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
@@ -209,16 +217,12 @@ describe("Commute Discovery & Booking API", () => {
         availableSeats: 2,
       };
 
-      prisma.booking.findUnique.mockResolvedValue(mockBooking);
+      prisma.booking.findUnique
+        .mockResolvedValueOnce(mockBooking)
+        .mockResolvedValueOnce({ ...mockBooking, status: BOOKING_STATUS.ACCEPTED });
       prisma.commute.findUnique.mockResolvedValue(mockCommute);
-      prisma.booking.update.mockResolvedValue({
-        ...mockBooking,
-        status: BOOKING_STATUS.ACCEPTED,
-      });
-      prisma.commute.update.mockResolvedValue({
-        ...mockCommute,
-        availableSeats: 1,
-      });
+      prisma.booking.updateMany.mockResolvedValue({ count: 1 });
+      prisma.commute.updateMany.mockResolvedValue({ count: 1 });
 
       const res = await request(app)
         .patch(`/api/bookings/${bookingId}/status`)
@@ -261,11 +265,12 @@ describe("Commute Discovery & Booking API", () => {
         status: BOOKING_STATUS.PENDING,
       };
 
-      prisma.booking.findUnique.mockResolvedValue(mockBooking);
-      prisma.booking.update.mockResolvedValue({
-        ...mockBooking,
-        status: BOOKING_STATUS.CANCELLED,
-      });
+      prisma.booking.findUnique
+        .mockResolvedValueOnce(mockBooking)
+        .mockResolvedValueOnce({ ...mockBooking, status: BOOKING_STATUS.CANCELLED });
+      prisma.booking.updateMany
+        .mockResolvedValueOnce({ count: 0 })
+        .mockResolvedValueOnce({ count: 1 });
 
       const res = await request(app)
         .patch(`/api/bookings/${bookingId}/status`)
