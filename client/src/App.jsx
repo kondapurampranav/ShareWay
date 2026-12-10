@@ -90,6 +90,26 @@ function AdminRoute({ children }) {
   return children;
 }
 
+// Sends an authenticated user to the right landing page based on role/status.
+function HomeRedirect() {
+  const { user } = useAuth();
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (user.role === ROLES.PLATFORM_ADMIN || user.role === ROLES.COMMUNITY_ADMIN) {
+    return <Navigate to="/admin" replace />;
+  }
+
+  const primaryMembership = user.memberships?.[0];
+  if (primaryMembership && primaryMembership.status === MEMBERSHIP_STATUS.PENDING) {
+    return <Navigate to="/pending" replace />;
+  }
+
+  return <Navigate to="/discover" replace />;
+}
+
 export default function App() {
   return (
     <AuthProvider>
@@ -139,7 +159,7 @@ export default function App() {
           <Route path="/admin/commutes"         element={<AdminRoute><AdminCommutesPage /></AdminRoute>} />
 
           {/* Default & Fallback */}
-          <Route path="/" element={<Navigate to="/discover" replace />} />
+          <Route path="/" element={<HomeRedirect />} />
           <Route path="*" element={<Navigate to="/discover" replace />} />
         </Routes>
       </NotificationProvider>

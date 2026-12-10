@@ -231,14 +231,6 @@ const getRideOfferById = async (id, userId) => {
     throw ApiError.forbidden("You are not authorized to view this ride offer");
   }
 
-  await notifySafely({
-    userId: rideRequest.passengerId,
-    type: NOTIFICATION_TYPE.OFFER_RECEIVED,
-    title: "New Ride Offer",
-    body: `A driver offered a ride for ₹${proposedContrib}.`,
-    metadata: { offerId: offer.id, rideRequestId },
-  });
-
   return offer;
 };
 
@@ -315,11 +307,11 @@ const respondToOffer = async (offerId, passengerId, status) => {
   }
 
   if (status === RIDE_OFFER_STATUS.ACCEPTED) {
-    let targetCommuteId = offer.commuteId;
-
-    if (targetCommuteId) {
+    // Friendly pre-checks; the conditional updates inside the transaction are the
+    // real guard against racing acceptances.
+    if (offer.commuteId) {
       const commute = await prisma.commute.findUnique({
-        where: { id: targetCommuteId },
+        where: { id: offer.commuteId },
       });
 
       if (!commute || commute.status !== COMMUTE_STATUS.SCHEDULED) {
@@ -329,31 +321,67 @@ const respondToOffer = async (offerId, passengerId, status) => {
       if (commute.availableSeats < 1) {
         throw ApiError.badRequest("Linked commute has no available seats remaining");
       }
-    } else {
-      // Connect to booking workflow: create a scheduled commute for the journey
-      const autoCommute = await prisma.commute.create({
-        data: {
-          driverId: offer.driverId,
-          origin: offer.rideRequest.origin,
-          destination: offer.rideRequest.destination,
-          departureTime: offer.rideRequest.desiredDeparture,
-          vehicleType: offer.rideRequest.vehiclePreference || VEHICLE_TYPE.CAR,
-          totalSeats: 1,
-          availableSeats: 0,
-          contributionPerSeat: offer.proposedContrib,
-          status: COMMUTE_STATUS.SCHEDULED,
-          notes: "Generated from accepted ride offer",
-        },
-      });
-      targetCommuteId = autoCommute.id;
     }
 
-    const transactionSteps = [
-      prisma.rideOffer.update({
-        where: { id: offerId },
+    const result = await prisma.$transaction(async (tx) => {
+      // Claim PENDING -> ACCEPTED atomically so the same offer cannot be accepted twice.
+      const offerClaim = await tx.rideOffer.updateMany({
+        where: { id: offerId, status: RIDE_OFFER_STATUS.PENDING },
         data: { status: RIDE_OFFER_STATUS.ACCEPTED },
-      }),
-      prisma.booking.create({
+      });
+
+      if (offerClaim.count === 0) {
+        throw ApiError.badRequest("Offer is no longer pending");
+      }
+
+      const requestClaim = await tx.rideRequest.updateMany({
+        where: {
+          id: offer.rideRequestId,
+          status: { in: [RIDE_REQUEST_STATUS.OPEN, RIDE_REQUEST_STATUS.OFFER_RECEIVED] },
+        },
+        data: { status: RIDE_REQUEST_STATUS.BOOKING_CONFIRMED },
+      });
+
+      if (requestClaim.count === 0) {
+        throw ApiError.badRequest("Ride request is no longer active");
+      }
+
+      let targetCommuteId = offer.commuteId;
+
+      if (targetCommuteId) {
+        // Claim one seat atomically; throwing rolls back the status changes above.
+        const seatClaim = await tx.commute.updateMany({
+          where: {
+            id: targetCommuteId,
+            status: COMMUTE_STATUS.SCHEDULED,
+            availableSeats: { gte: 1 },
+          },
+          data: { availableSeats: { decrement: 1 } },
+        });
+
+        if (seatClaim.count === 0) {
+          throw ApiError.badRequest("Linked commute is no longer available");
+        }
+      } else {
+        // Connect to booking workflow: create a scheduled commute for the journey
+        const autoCommute = await tx.commute.create({
+          data: {
+            driverId: offer.driverId,
+            origin: offer.rideRequest.origin,
+            destination: offer.rideRequest.destination,
+            departureTime: offer.rideRequest.desiredDeparture,
+            vehicleType: offer.rideRequest.vehiclePreference || VEHICLE_TYPE.CAR,
+            totalSeats: 1,
+            availableSeats: 0,
+            contributionPerSeat: offer.proposedContrib,
+            status: COMMUTE_STATUS.SCHEDULED,
+            notes: "Generated from accepted ride offer",
+          },
+        });
+        targetCommuteId = autoCommute.id;
+      }
+
+      const booking = await tx.booking.create({
         data: {
           commuteId: targetCommuteId,
           passengerId: offer.rideRequest.passengerId,
@@ -362,46 +390,32 @@ const respondToOffer = async (offerId, passengerId, status) => {
           agreedContribution: offer.proposedContrib,
           seatsBooked: 1,
         },
-      }),
-      prisma.rideRequest.update({
-        where: { id: offer.rideRequestId },
-        data: { status: RIDE_REQUEST_STATUS.BOOKING_CONFIRMED },
-      }),
+      });
+
       // Auto-reject any other pending offers on this ride request
-      prisma.rideOffer.updateMany({
+      await tx.rideOffer.updateMany({
         where: {
           rideRequestId: offer.rideRequestId,
           id: { not: offerId },
           status: RIDE_OFFER_STATUS.PENDING,
         },
         data: { status: RIDE_OFFER_STATUS.REJECTED },
-      }),
-    ];
+      });
 
-    if (offer.commuteId) {
-      // Decrement seat from existing linked commute
-      transactionSteps.push(
-        prisma.commute.update({
-          where: { id: offer.commuteId },
-          data: { availableSeats: { decrement: 1 } },
-        })
-      );
-    }
+      const updatedOffer = await tx.rideOffer.findUnique({ where: { id: offerId } });
 
-    const [updatedOffer, booking] = await prisma.$transaction(transactionSteps);
+      return { offer: updatedOffer, booking };
+    });
 
     await notifySafely({
       userId: offer.driverId,
       type: NOTIFICATION_TYPE.OFFER_ACCEPTED,
       title: "Ride Offer Accepted",
       body: "Your ride offer was accepted and a booking has been confirmed.",
-      metadata: { offerId, bookingId: booking.id, rideRequestId: offer.rideRequestId },
+      metadata: { offerId, bookingId: result.booking.id, rideRequestId: offer.rideRequestId },
     });
 
-    return {
-      offer: updatedOffer,
-      booking,
-    };
+    return result;
   }
 
   throw ApiError.badRequest(`Invalid status: ${status}`);

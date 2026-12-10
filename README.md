@@ -56,6 +56,10 @@ cp server/.env.example server/.env
 cp client/.env.example client/.env
 ```
 
+> If port `5000` is already in use (macOS AirPlay Receiver commonly uses it), pick a free port
+> such as `5001`, then set `PORT=5001` in `server/.env` and
+> `VITE_API_BASE_URL=http://localhost:5001/api` in `client/.env`.
+
 ### 3. Database setup
 
 ```bash

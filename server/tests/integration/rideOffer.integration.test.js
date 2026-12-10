@@ -23,34 +23,43 @@ app.use("/api/ride-requests", rideRequestRoutes);
 app.use("/api/ride-offers", rideOfferRoutes);
 app.use(errorHandler);
 
-jest.mock("../../src/config/db", () => ({
-  user: {
-    findUnique: jest.fn(),
-  },
-  rideRequest: {
-    findUnique: jest.fn(),
-    findMany: jest.fn(),
-    create: jest.fn(),
-    update: jest.fn(),
-  },
-  rideOffer: {
-    create: jest.fn(),
-    findFirst: jest.fn(),
-    findUnique: jest.fn(),
-    findMany: jest.fn(),
-    update: jest.fn(),
-    updateMany: jest.fn(),
-  },
-  commute: {
-    findUnique: jest.fn(),
-    create: jest.fn(),
-    update: jest.fn(),
-  },
-  booking: {
-    create: jest.fn(),
-  },
-  $transaction: jest.fn((promises) => Promise.all(promises)),
-}));
+jest.mock("../../src/config/db", () => {
+  const mockPrisma = {
+    user: {
+      findUnique: jest.fn(),
+    },
+    rideRequest: {
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    rideOffer: {
+      create: jest.fn(),
+      findFirst: jest.fn(),
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    commute: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    booking: {
+      create: jest.fn(),
+    },
+  };
+
+  mockPrisma.$transaction = jest.fn((arg) =>
+    typeof arg === "function" ? arg(mockPrisma) : Promise.all(arg)
+  );
+
+  return mockPrisma;
+});
 
 describe("Driver Ride Offers API", () => {
   const driverId = "c3b2e1a0-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
@@ -185,13 +194,6 @@ describe("Driver Ride Offers API", () => {
         },
       };
 
-      prisma.rideOffer.findUnique.mockResolvedValue(mockOffer);
-      prisma.commute.findUnique.mockResolvedValue({
-        id: commuteId,
-        status: COMMUTE_STATUS.SCHEDULED,
-        availableSeats: 2,
-      });
-
       const updatedOffer = { ...mockOffer, status: RIDE_OFFER_STATUS.ACCEPTED };
       const createdBooking = {
         id: "booking-789",
@@ -202,11 +204,19 @@ describe("Driver Ride Offers API", () => {
         agreedContribution: 50.0,
       };
 
-      prisma.rideOffer.update.mockReturnValue(Promise.resolve(updatedOffer));
+      prisma.rideOffer.findUnique
+        .mockResolvedValueOnce(mockOffer)
+        .mockResolvedValueOnce(updatedOffer);
+      prisma.commute.findUnique.mockResolvedValue({
+        id: commuteId,
+        status: COMMUTE_STATUS.SCHEDULED,
+        availableSeats: 2,
+      });
+
+      prisma.rideOffer.updateMany.mockReturnValue(Promise.resolve({ count: 1 }));
+      prisma.rideRequest.updateMany.mockReturnValue(Promise.resolve({ count: 1 }));
+      prisma.commute.updateMany.mockReturnValue(Promise.resolve({ count: 1 }));
       prisma.booking.create.mockReturnValue(Promise.resolve(createdBooking));
-      prisma.rideRequest.update.mockReturnValue(Promise.resolve({}));
-      prisma.rideOffer.updateMany.mockReturnValue(Promise.resolve({ count: 0 }));
-      prisma.commute.update.mockReturnValue(Promise.resolve({}));
 
       const res = await request(app)
         .patch(`/api/ride-offers/${offerId}`)

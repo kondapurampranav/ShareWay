@@ -7,20 +7,29 @@ const prisma = require("../../src/config/db");
 const ApiError = require("../../src/utils/ApiError");
 const { COMMUTE_STATUS, BOOKING_STATUS } = require("../../src/config/constants");
 
-jest.mock("../../src/config/db", () => ({
-  commute: {
-    findUnique: jest.fn(),
-    update: jest.fn(),
-  },
-  booking: {
-    create: jest.fn(),
-    findFirst: jest.fn(),
-    findUnique: jest.fn(),
-    findMany: jest.fn(),
-    update: jest.fn(),
-  },
-  $transaction: jest.fn((promises) => Promise.all(promises)),
-}));
+jest.mock("../../src/config/db", () => {
+  const mockPrisma = {
+    commute: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    booking: {
+      create: jest.fn(),
+      findFirst: jest.fn(),
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+  };
+
+  mockPrisma.$transaction = jest.fn((arg) =>
+    typeof arg === "function" ? arg(mockPrisma) : Promise.all(arg)
+  );
+
+  return mockPrisma;
+});
 
 describe("booking.service", () => {
   const mockPassengerId = "passenger-uuid-111";
@@ -161,16 +170,12 @@ describe("booking.service", () => {
         availableSeats: 2,
       };
 
-      prisma.booking.findUnique.mockResolvedValue(mockBooking);
+      prisma.booking.findUnique
+        .mockResolvedValueOnce(mockBooking)
+        .mockResolvedValueOnce({ ...mockBooking, status: BOOKING_STATUS.ACCEPTED });
       prisma.commute.findUnique.mockResolvedValue(mockCommute);
-      prisma.booking.update.mockResolvedValue({
-        ...mockBooking,
-        status: BOOKING_STATUS.ACCEPTED,
-      });
-      prisma.commute.update.mockResolvedValue({
-        ...mockCommute,
-        availableSeats: 1,
-      });
+      prisma.booking.updateMany.mockResolvedValue({ count: 1 });
+      prisma.commute.updateMany.mockResolvedValue({ count: 1 });
 
       const result = await bookingService.updateBookingStatus(
         mockBookingId,
@@ -179,11 +184,38 @@ describe("booking.service", () => {
       );
 
       expect(prisma.$transaction).toHaveBeenCalled();
-      expect(prisma.commute.update).toHaveBeenCalledWith({
-        where: { id: mockCommuteId },
+      expect(prisma.booking.updateMany).toHaveBeenCalledWith({
+        where: { id: mockBookingId, status: BOOKING_STATUS.PENDING },
+        data: { status: BOOKING_STATUS.ACCEPTED },
+      });
+      expect(prisma.commute.updateMany).toHaveBeenCalledWith({
+        where: { id: mockCommuteId, availableSeats: { gte: 1 } },
         data: { availableSeats: { decrement: 1 } },
       });
       expect(result.status).toBe(BOOKING_STATUS.ACCEPTED);
+    });
+
+    test("rejects acceptance when another request claimed the last seats first", async () => {
+      const mockBooking = {
+        id: mockBookingId,
+        commuteId: mockCommuteId,
+        driverId: mockDriverId,
+        passengerId: mockPassengerId,
+        seatsBooked: 1,
+        status: BOOKING_STATUS.PENDING,
+      };
+
+      prisma.booking.findUnique.mockResolvedValue(mockBooking);
+      prisma.booking.updateMany.mockResolvedValue({ count: 1 });
+      // Simulate a concurrent acceptance that took the remaining seat.
+      prisma.commute.updateMany.mockResolvedValueOnce({ count: 0 });
+
+      await expect(
+        bookingService.updateBookingStatus(mockBookingId, mockDriverId, BOOKING_STATUS.ACCEPTED)
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Not enough available seats to accept this booking",
+      });
     });
 
     test("driver rejects booking when status is PENDING", async () => {
@@ -195,11 +227,10 @@ describe("booking.service", () => {
         status: BOOKING_STATUS.PENDING,
       };
 
-      prisma.booking.findUnique.mockResolvedValue(mockBooking);
-      prisma.booking.update.mockResolvedValue({
-        ...mockBooking,
-        status: BOOKING_STATUS.REJECTED,
-      });
+      prisma.booking.findUnique
+        .mockResolvedValueOnce(mockBooking)
+        .mockResolvedValueOnce({ ...mockBooking, status: BOOKING_STATUS.REJECTED });
+      prisma.booking.updateMany.mockResolvedValue({ count: 1 });
 
       const result = await bookingService.updateBookingStatus(
         mockBookingId,
@@ -220,11 +251,10 @@ describe("booking.service", () => {
         status: BOOKING_STATUS.ACCEPTED,
       };
 
-      prisma.booking.findUnique.mockResolvedValue(mockBooking);
-      prisma.booking.update.mockResolvedValue({
-        ...mockBooking,
-        status: BOOKING_STATUS.CANCELLED,
-      });
+      prisma.booking.findUnique
+        .mockResolvedValueOnce(mockBooking)
+        .mockResolvedValueOnce({ ...mockBooking, status: BOOKING_STATUS.CANCELLED });
+      prisma.booking.updateMany.mockResolvedValueOnce({ count: 1 });
       prisma.commute.update.mockResolvedValue({
         id: mockCommuteId,
         availableSeats: 4,
@@ -242,6 +272,31 @@ describe("booking.service", () => {
         data: { availableSeats: { increment: 2 } },
       });
       expect(result.status).toBe(BOOKING_STATUS.CANCELLED);
+    });
+
+    test("does not restore seats twice when a concurrent cancel already won", async () => {
+      const mockBooking = {
+        id: mockBookingId,
+        commuteId: mockCommuteId,
+        driverId: mockDriverId,
+        passengerId: mockPassengerId,
+        seatsBooked: 2,
+        status: BOOKING_STATUS.ACCEPTED,
+      };
+
+      prisma.booking.findUnique.mockResolvedValue(mockBooking);
+      // Both the ACCEPTED and PENDING claims find nothing left to cancel.
+      prisma.booking.updateMany
+        .mockResolvedValueOnce({ count: 0 })
+        .mockResolvedValueOnce({ count: 0 });
+
+      await expect(
+        bookingService.updateBookingStatus(mockBookingId, mockPassengerId, BOOKING_STATUS.CANCELLED)
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Booking can no longer be cancelled",
+      });
+      expect(prisma.commute.update).not.toHaveBeenCalled();
     });
 
     test("rejects invalid booking status transition", async () => {
@@ -291,11 +346,10 @@ describe("booking.service", () => {
         status: BOOKING_STATUS.ACCEPTED,
       };
 
-      prisma.booking.findUnique.mockResolvedValue(mockBooking);
-      prisma.booking.update.mockResolvedValue({
-        ...mockBooking,
-        status: BOOKING_STATUS.COMPLETED,
-      });
+      prisma.booking.findUnique
+        .mockResolvedValueOnce(mockBooking)
+        .mockResolvedValueOnce({ ...mockBooking, status: BOOKING_STATUS.COMPLETED });
+      prisma.booking.updateMany.mockResolvedValue({ count: 1 });
 
       const result = await bookingService.completeBooking(mockBookingId, mockDriverId);
 

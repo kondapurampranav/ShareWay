@@ -46,9 +46,10 @@ export default function LoginPage() {
 
     try {
       setLoading(true);
-      const data = await login({ email: email.trim(), password });
+      const data = await login({ email: email.trim(), password }, rememberMe);
       
       const loggedUser = data.user;
+      const from = location.state?.from?.pathname;
       if (loggedUser.role === ROLES.PLATFORM_ADMIN || loggedUser.role === ROLES.COMMUNITY_ADMIN) {
         navigate('/admin', { replace: true });
       } else {
@@ -56,7 +57,7 @@ export default function LoginPage() {
         if (mem && mem.status === MEMBERSHIP_STATUS.PENDING) {
           navigate('/pending', { replace: true });
         } else {
-          navigate('/discover', { replace: true });
+          navigate(from || '/discover', { replace: true });
         }
       }
     } catch (err) {
@@ -64,7 +65,7 @@ export default function LoginPage() {
         err.response?.data?.message ||
         err.response?.data?.errors?.[0]?.msg ||
         (!err.response
-          ? 'Cannot connect to backend server. Ensure the backend is running at http://localhost:5000'
+          ? 'Cannot connect to backend server. Ensure the backend is running.'
           : 'Login failed. Please check your credentials.');
       setError(msg);
     } finally {
