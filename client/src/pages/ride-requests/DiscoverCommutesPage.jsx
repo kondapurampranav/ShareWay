@@ -2,8 +2,9 @@
 // OWNER: Member 3 — passenger commute discovery.
 
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import Navbar from '../../components/common/Navbar';
 import * as commuteService from '../../services/commuteService';
 import * as bookingService from '../../services/bookingService';
 import { BOOKING_STATUS, VEHICLE_LABELS } from '../../utils/constants';
@@ -114,8 +115,7 @@ function CommuteResultCard({ commute, isOwnRide, hasRequested, isRequesting, onR
 }
 
 export default function DiscoverCommutesPage() {
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [commutes, setCommutes] = useState([]);
@@ -220,66 +220,42 @@ export default function DiscoverCommutesPage() {
     }
   };
 
-  const handleSignOut = async () => {
-    await logout();
-    navigate('/login', { replace: true });
-  };
-
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Top bar */}
-      <header className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b border-gray-100">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <Link to="/discover" className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-lg shadow-sm shadow-indigo-200">
-              🚗
-            </span>
-            <span className="leading-tight">
-              <span className="block text-sm font-bold tracking-tight text-gray-900">ShareWay</span>
-              <span className="block text-[10px] font-medium text-gray-400">Verified campus rides</span>
-            </span>
-          </Link>
-
-          <div className="flex items-center gap-2 sm:gap-3">
-            <Link
-              to="/profile"
-              className="flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-gray-50 transition"
-            >
-              <span className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs font-bold">
-                {(user?.name || 'U').charAt(0).toUpperCase()}
-              </span>
-              <span className="hidden sm:block text-xs font-semibold text-gray-700 max-w-[120px] truncate">
-                {user?.name}
-              </span>
-            </Link>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="px-3 py-2 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-100 transition"
-            >
-              Sign out
-            </button>
-          </div>
-        </div>
-      </header>
+      <Navbar />
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
         {/* Hero */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
               Find your next ride
             </h1>
             <p className="text-sm text-gray-500 mt-1">
-              Browse verified commutes shared by people in your community.
+              Browse verified commutes, or post a request if you need a ride.
             </p>
           </div>
-          {user?.memberships?.[0]?.community?.name && (
-            <span className="self-start sm:self-auto text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-full">
-              🏛️ {user.memberships[0].community.name}
-            </span>
-          )}
+          <div className="flex flex-wrap gap-2">
+            <Link
+              to="/ride-requests/new"
+              className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm shadow-indigo-200 transition"
+            >
+              + Request a ride
+            </Link>
+            <Link
+              to="/commutes/new"
+              className="px-4 py-2.5 rounded-xl bg-gray-900 hover:bg-black text-white text-xs font-semibold transition"
+            >
+              + Offer a ride
+            </Link>
+          </div>
         </div>
+
+        {user?.memberships?.[0]?.community?.name && (
+          <p className="text-[11px] text-gray-400">
+            Showing rides for <span className="font-semibold text-indigo-700">{user.memberships[0].community.name}</span>
+          </p>
+        )}
 
         {/* Search filters */}
         <form

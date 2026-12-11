@@ -28,6 +28,7 @@ import MyRideRequestsPage    from './pages/ride-requests/MyRideRequestsPage';
 import CreateRideRequestPage from './pages/ride-requests/CreateRideRequestPage';
 import RideRequestDetailPage from './pages/ride-requests/RideRequestDetailPage';
 import DiscoverCommutesPage  from './pages/ride-requests/DiscoverCommutesPage';
+import DiscoverRideRequestsPage from './pages/ride-requests/DiscoverRideRequestsPage';
 import MyBookingsPage        from './pages/bookings/MyBookingsPage';
 import BookingDetailPage     from './pages/bookings/BookingDetailPage';
 import NegotiationPage       from './pages/bookings/NegotiationPage';
@@ -89,6 +90,7 @@ export default function App() {
             <Route path="/discover"              element={<DiscoverCommutesPage />} />
             <Route path="/ride-requests"         element={<MyRideRequestsPage />} />
             <Route path="/ride-requests/new"     element={<CreateRideRequestPage />} />
+            <Route path="/ride-requests/discover" element={<DiscoverRideRequestsPage />} />
             <Route path="/ride-requests/:id"     element={<RideRequestDetailPage />} />
             <Route path="/bookings"              element={<MyBookingsPage />} />
             <Route path="/bookings/:id"          element={<BookingDetailPage />} />

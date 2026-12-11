@@ -3,7 +3,7 @@
 
 import api from './api';
 
-// List the current user's bookings (as passenger by default).
+// List the current user's bookings. Use { as: 'driver' } for driver view.
 export const list = (params) => api.get('/bookings', { params });
 
 // Request a seat on a commute.

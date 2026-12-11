@@ -96,6 +96,15 @@ describe("commute.service", () => {
               status: true,
               seatsBooked: true,
               agreedContribution: true,
+              createdAt: true,
+              passenger: {
+                select: {
+                  id: true,
+                  name: true,
+                  email: true,
+                  avatarUrl: true,
+                },
+              },
             },
           },
         },

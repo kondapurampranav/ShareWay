@@ -73,8 +73,17 @@ const getPassengerRideRequests = async (passengerId, filters = {}) => {
           driverId: true,
           status: true,
           proposedContrib: true,
+          message: true,
           createdAt: true,
+          driver: {
+            select: {
+              id: true,
+              name: true,
+              avatarUrl: true,
+            },
+          },
         },
+        orderBy: { createdAt: "desc" },
       },
     },
   });
@@ -105,7 +114,16 @@ const getRideRequestById = async (id) => {
           proposedContrib: true,
           message: true,
           createdAt: true,
+          driver: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              avatarUrl: true,
+            },
+          },
         },
+        orderBy: { createdAt: "desc" },
       },
     },
   });
@@ -149,7 +167,16 @@ const cancelRideRequest = async (id, passengerId) => {
     prisma.rideRequest.update({
       where: { id },
       data: { status: RIDE_REQUEST_STATUS.CANCELLED },
-      include: { passenger: true },
+      include: {
+        passenger: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            avatarUrl: true,
+          },
+        },
+      },
     }),
     prisma.rideOffer.updateMany({
       where: {
@@ -170,7 +197,9 @@ const cancelRideRequest = async (id, passengerId) => {
  */
 const discoverCommunityRideRequests = async (userId, filters = {}) => {
   const where = {
-    status: RIDE_REQUEST_STATUS.OPEN,
+    // Requests stay discoverable until someone is confirmed; a single offer should
+    // not hide the request from other drivers.
+    status: { in: [RIDE_REQUEST_STATUS.OPEN, RIDE_REQUEST_STATUS.OFFER_RECEIVED] },
     desiredDeparture: { gt: new Date() },
     passengerId: { not: userId },
   };
@@ -229,7 +258,9 @@ const discoverCommunityRideRequests = async (userId, filters = {}) => {
       rideOffers: {
         select: {
           id: true,
+          driverId: true,
           status: true,
+          proposedContrib: true,
         },
       },
     },

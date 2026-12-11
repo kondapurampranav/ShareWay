@@ -39,6 +39,13 @@ export const RIDE_REQUEST_STATUS = {
   EXPIRED: 'EXPIRED',
 };
 
+export const RIDE_OFFER_STATUS = {
+  PENDING: 'PENDING',
+  ACCEPTED: 'ACCEPTED',
+  REJECTED: 'REJECTED',
+  WITHDRAWN: 'WITHDRAWN',
+};
+
 export const VEHICLE_TYPE = {
   BIKE: 'BIKE',
   CAR: 'CAR',

@@ -54,6 +54,15 @@ const getDriverCommutes = async (driverId, filters = {}) => {
           status: true,
           seatsBooked: true,
           agreedContribution: true,
+          createdAt: true,
+          passenger: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              avatarUrl: true,
+            },
+          },
         },
       },
     },
@@ -84,6 +93,14 @@ const getCommuteById = async (id) => {
           seatsBooked: true,
           agreedContribution: true,
           createdAt: true,
+          passenger: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              avatarUrl: true,
+            },
+          },
         },
       },
     },

@@ -205,7 +205,9 @@ describe("rideRequest.service", () => {
       expect(prisma.rideRequest.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            status: RIDE_REQUEST_STATUS.OPEN,
+            status: {
+              in: [RIDE_REQUEST_STATUS.OPEN, RIDE_REQUEST_STATUS.OFFER_RECEIVED],
+            },
             passengerId: { not: mockPassengerId },
             passenger: {
               memberships: {
