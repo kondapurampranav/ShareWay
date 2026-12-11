@@ -1,237 +1,498 @@
 // client/src/pages/ride-requests/RideRequestDetailPage.jsx
-// OWNER: Member 3 — ride request detail + offer responses.
+// View ride request details, matching commutes, incoming driver offers, or submit a driver offer.
 
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import Navbar from '../../components/common/Navbar';
+import AppLayout from '../../components/common/AppLayout';
+import LoadingSpinner from '../../components/common/LoadingSpinner';
+import Badge from '../../components/common/Badge';
+import Modal from '../../components/common/Modal';
+import CommuteCard from '../../components/cards/CommuteCard';
+import UserCard from '../../components/cards/UserCard';
+import InputField from '../../components/forms/InputField';
+import SelectField from '../../components/forms/SelectField';
+import FormError from '../../components/forms/FormError';
 import * as rideRequestService from '../../services/rideRequestService';
-import * as rideOfferService from '../../services/rideOfferService';
-import { RIDE_REQUEST_STATUS, RIDE_OFFER_STATUS, VEHICLE_LABELS } from '../../utils/constants';
-import { formatDate, formatTime, formatCurrency, timeAgo } from '../../utils/formatters';
-
-const requestStatusStyle = {
-  [RIDE_REQUEST_STATUS.OPEN]: 'bg-blue-100 text-blue-700',
-  [RIDE_REQUEST_STATUS.OFFER_RECEIVED]: 'bg-amber-100 text-amber-700',
-  [RIDE_REQUEST_STATUS.BOOKING_CONFIRMED]: 'bg-green-100 text-green-700',
-  [RIDE_REQUEST_STATUS.CANCELLED]: 'bg-red-100 text-red-700',
-  [RIDE_REQUEST_STATUS.EXPIRED]: 'bg-gray-100 text-gray-600',
-};
-
-const offerStatusStyle = {
-  [RIDE_OFFER_STATUS.PENDING]: 'bg-amber-100 text-amber-700',
-  [RIDE_OFFER_STATUS.ACCEPTED]: 'bg-green-100 text-green-700',
-  [RIDE_OFFER_STATUS.REJECTED]: 'bg-red-100 text-red-700',
-  [RIDE_OFFER_STATUS.WITHDRAWN]: 'bg-gray-100 text-gray-600',
-};
+import * as commuteService from '../../services/commuteService';
+import * as ratingService from '../../services/ratingService';
+import { RIDE_REQUEST_STATUS, RIDE_OFFER_STATUS, COMMUTE_STATUS } from '../../utils/constants';
+import { formatDateTime, formatCurrency, getErrorMessage } from '../../utils/formatters';
 
 export default function RideRequestDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { user } = useAuth();
-  const [request, setRequest] = useState(null);
+
+  const [rideRequest, setRideRequest] = useState(null);
+  const [offers, setOffers] = useState([]);
+  const [matches, setMatches] = useState([]);
+  const [driverCommutes, setDriverCommutes] = useState([]);
+  const [passengerRating, setPassengerRating] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [notice, setNotice] = useState(null);
-  const [acting, setActing] = useState(null);
 
-  const load = async () => {
+  // Driver offer form
+  const [proposedContrib, setProposedContrib] = useState('');
+  const [linkedCommuteId, setLinkedCommuteId] = useState('');
+  const [offerMessage, setOfferMessage] = useState('');
+  const [offerSubmitting, setOfferSubmitting] = useState(false);
+  const [offerError, setOfferError] = useState(null);
+
+  // Action states
+  const [busyOfferId, setBusyOfferId] = useState(null);
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+
+  const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await rideRequestService.getById(id);
-      setRequest(res.data.data);
+      const [reqRes, offersRes] = await Promise.all([
+        rideRequestService.getById(id),
+        rideRequestService.getOffersForRequest(id).catch(() => ({ data: { data: [] } })),
+      ]);
+
+      const reqData = reqRes.data?.data;
+      setRideRequest(reqData);
+      setOffers(offersRes.data?.data || []);
+      setProposedContrib(String(Number(reqData?.maxContribution ?? 0)));
+
+      if (reqData?.passengerId) {
+        ratingService
+          .getUserRatings(reqData.passengerId)
+          .then((r) => setPassengerRating(r.data?.data || null))
+          .catch(() => {});
+      }
+
+      if (reqData && user) {
+        if (reqData.passengerId === user.id) {
+          const matchRes = await rideRequestService.getMatches(id).catch(() => null);
+          setMatches(matchRes?.data?.data?.matches || []);
+        } else {
+          const myCommutesRes = await commuteService
+            .list({ status: COMMUTE_STATUS.SCHEDULED })
+            .catch(() => null);
+          const available = (myCommutesRes?.data?.data || []).filter((c) => c.availableSeats > 0);
+          setDriverCommutes(available);
+        }
+      }
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load ride request.');
+      setError(getErrorMessage(err, 'Failed to load ride request details.'));
     } finally {
       setLoading(false);
     }
-  };
+  }, [id, user]);
 
-  useEffect(() => { load(); }, [id]);
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
-  const isOwner = request?.passengerId === user?.id;
+  const isOwner = Boolean(rideRequest && user && rideRequest.passengerId === user.id);
+  const isActive =
+    rideRequest &&
+    [RIDE_REQUEST_STATUS.OPEN, RIDE_REQUEST_STATUS.OFFER_RECEIVED].includes(rideRequest.status);
 
-  const respond = async (offerId, status) => {
-    setActing(offerId + status);
-    setNotice(null);
+  const myPendingOffer = !isOwner
+    ? offers.find((o) => o.driverId === user?.id && o.status === RIDE_OFFER_STATUS.PENDING)
+    : null;
+
+  const handleSubmitOffer = async (e) => {
+    e.preventDefault();
+    setOfferError(null);
+    const amount = Number(proposedContrib);
+    if (Number.isNaN(amount) || amount < 0) {
+      setOfferError('Please enter a valid non-negative contribution amount.');
+      return;
+    }
+
     try {
-      await rideOfferService.respond(offerId, status);
-      setNotice({
-        type: 'success',
-        text:
-          status === RIDE_OFFER_STATUS.ACCEPTED
-            ? 'Offer accepted — a booking has been confirmed. Check My bookings.'
-            : 'Offer declined.',
+      setOfferSubmitting(true);
+      await rideRequestService.createOffer(id, {
+        proposedContrib: amount,
+        commuteId: linkedCommuteId || undefined,
+        message: offerMessage.trim() || undefined,
       });
-      await load();
+      setOfferMessage('');
+      await loadData();
     } catch (err) {
-      setNotice({ type: 'error', text: err.response?.data?.message || 'Failed to respond to offer.' });
+      setOfferError(getErrorMessage(err, 'Failed to submit ride offer.'));
     } finally {
-      setActing(null);
+      setOfferSubmitting(false);
     }
   };
 
+  const handleRespondOffer = async (offerId, status) => {
+    try {
+      setBusyOfferId(offerId);
+      setError(null);
+      const res = await rideRequestService.respondToOffer(offerId, status);
+      const result = res.data?.data;
+      if (status === RIDE_OFFER_STATUS.ACCEPTED && result?.booking?.id) {
+        navigate(`/bookings/${result.booking.id}`);
+        return;
+      }
+      await loadData();
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to respond to offer.'));
+    } finally {
+      setBusyOfferId(null);
+    }
+  };
+
+  const handleWithdrawOffer = async (offerId) => {
+    try {
+      setBusyOfferId(offerId);
+      await rideRequestService.withdrawOffer(offerId);
+      await loadData();
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to withdraw offer.'));
+    } finally {
+      setBusyOfferId(null);
+    }
+  };
+
+  const handleCancelRequest = async () => {
+    try {
+      setCancelling(true);
+      await rideRequestService.cancel(id);
+      setShowCancelModal(false);
+      await loadData();
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to cancel ride request.'));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <AppLayout maxWidth="max-w-4xl">
+        <LoadingSpinner label="Loading ride request..." />
+      </AppLayout>
+    );
+  }
+
+  if (!rideRequest) {
+    return (
+      <AppLayout maxWidth="max-w-4xl">
+        <FormError message={error || 'Ride request not found.'} />
+        <div className="mt-4">
+          <Link to="/ride-requests" className="text-sm font-semibold text-indigo-600 hover:underline">
+            ← Back to Ride Requests
+          </Link>
+        </div>
+      </AppLayout>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Navbar />
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <Link
-          to={isOwner ? '/ride-requests' : '/ride-requests/discover'}
-          className="text-xs font-semibold text-gray-500 hover:text-indigo-600"
-        >
-          ← {isOwner ? 'My ride requests' : 'Ride requests'}
-        </Link>
+    <AppLayout maxWidth="max-w-4xl">
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            to={isOwner ? '/ride-requests' : '/discover'}
+            className="text-xs font-semibold text-gray-600 hover:text-indigo-600 transition"
+          >
+            ← Back to {isOwner ? 'My Ride Requests' : 'Discover'}
+          </Link>
 
-        {loading ? (
-          <div className="mt-4 h-48 rounded-3xl bg-white border border-gray-100 animate-pulse" />
-        ) : error ? (
-          <div className="mt-4 bg-white rounded-3xl border border-red-100 p-8 text-center text-sm text-red-600">
-            {error}
-          </div>
-        ) : request ? (
-          <div className="mt-4 space-y-4">
-            <article className="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 sm:p-6">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-lg font-bold text-gray-900">
-                    <span className="truncate">{request.origin}</span>
-                    <span className="text-indigo-500">→</span>
-                    <span className="truncate">{request.destination}</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-gray-500">
-                    <span>🗓️ {formatDate(request.desiredDeparture)}</span>
-                    <span>🕒 {formatTime(request.desiredDeparture)}</span>
-                    <span>Max {formatCurrency(request.maxContribution)}</span>
-                    {request.vehiclePreference && (
-                      <span>{VEHICLE_LABELS[request.vehiclePreference] || request.vehiclePreference}</span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 mt-3">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700">
-                      <span className="w-4 h-4 rounded-full bg-indigo-200 text-indigo-800 flex items-center justify-center text-[9px] font-bold">
-                        {(request.passenger?.name || 'P').charAt(0).toUpperCase()}
-                      </span>
-                      {request.passenger?.name || 'Passenger'}
-                    </span>
-                    <span className="text-[11px] text-gray-400">posted {timeAgo(request.createdAt)}</span>
-                  </div>
-                  {request.notes && (
-                    <p className="mt-3 text-xs text-gray-500 bg-gray-50 rounded-xl px-3 py-2">{request.notes}</p>
-                  )}
-                </div>
-                <span
-                  className={`self-start px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                    requestStatusStyle[request.status] || 'bg-gray-100 text-gray-700'
-                  }`}
-                >
-                  {request.status.replace('_', ' ')}
-                </span>
-              </div>
-            </article>
+          {isOwner && isActive && (
+            <button
+              type="button"
+              onClick={() => setShowCancelModal(true)}
+              className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition"
+            >
+              Cancel Ride Request
+            </button>
+          )}
+        </div>
 
-            {notice && (
-              <div
-                role="status"
-                className={`rounded-2xl border px-4 py-3 text-sm ${
-                  notice.type === 'success'
-                    ? 'bg-green-50 border-green-200 text-green-800'
-                    : 'bg-red-50 border-red-200 text-red-700'
-                }`}
-              >
-                {notice.text}
-                {notice.type === 'success' && request.status === RIDE_REQUEST_STATUS.BOOKING_CONFIRMED && (
-                  <>
-                    {' '}
-                    <Link to="/bookings" className="font-semibold underline">
-                      View booking
-                    </Link>
-                  </>
+        <FormError message={error} />
+
+        {/* Summary Card */}
+        <section className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 sm:p-8 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge status={rideRequest.status} />
+                {rideRequest.vehiclePreference && (
+                  <Badge status={rideRequest.vehiclePreference} />
                 )}
               </div>
-            )}
+              <h1 className="text-2xl font-bold text-gray-900 tracking-tight flex items-center gap-2 flex-wrap">
+                <span>{rideRequest.origin}</span>
+                <span aria-hidden="true" className="text-indigo-500">→</span>
+                <span>{rideRequest.destination}</span>
+              </h1>
+              <p className="text-sm text-gray-500 font-medium">
+                🕒 Desired Departure: {formatDateTime(rideRequest.desiredDeparture)}
+              </p>
+            </div>
 
-            <section className="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 sm:p-6">
-              <h2 className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-3">
-                Offers ({request.rideOffers?.length || 0})
-              </h2>
+            <div className="sm:text-right bg-emerald-50 border border-emerald-100 rounded-2xl px-5 py-3 shrink-0">
+              <span className="text-xs font-semibold text-emerald-700 uppercase tracking-wider block">
+                Max Budget
+              </span>
+              <span className="text-2xl font-bold text-emerald-800">
+                {formatCurrency(rideRequest.maxContribution)}
+              </span>
+            </div>
+          </div>
 
-              {!request.rideOffers?.length ? (
-                <div className="text-sm text-gray-500">
-                  No offers yet.
-                  {!isOwner && (
-                    <>
-                      {' '}
-                      <Link to="/ride-requests/discover" className="font-semibold text-indigo-600 hover:text-indigo-700">
-                        Browse requests
-                      </Link>{' '}
-                      to send one.
-                    </>
+          {rideRequest.notes && (
+            <div className="p-4 rounded-2xl bg-gray-50 border border-gray-100">
+              <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider block mb-1">
+                Passenger Notes
+              </span>
+              <p className="text-sm text-gray-700 whitespace-pre-wrap">{rideRequest.notes}</p>
+            </div>
+          )}
+        </section>
+
+        {/* Passenger Card */}
+        {rideRequest.passenger && (
+          <section className="space-y-2">
+            <h2 className="text-xs font-bold text-gray-500 uppercase tracking-wider px-1">
+              Passenger
+            </h2>
+            <UserCard
+              user={rideRequest.passenger}
+              subtitle={rideRequest.passenger.email}
+              averageRating={passengerRating?.averageScore ?? undefined}
+              ratingCount={passengerRating?.totalRatings}
+              actions={
+                !isOwner && (
+                  <Link
+                    to={`/report/${rideRequest.passenger.id}`}
+                    className="px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition"
+                  >
+                    Report User
+                  </Link>
+                )
+              }
+            />
+          </section>
+        )}
+
+        {/* Driver Offer Submission Form (for non-owner drivers) */}
+        {!isOwner && isActive && new Date(rideRequest.desiredDeparture) > new Date() && (
+          <section className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 sm:p-8">
+            <h2 className="text-lg font-bold text-gray-900 mb-1">Offer This Ride</h2>
+            <p className="text-xs text-gray-500 mb-5">
+              Propose your contribution amount and optionally link one of your scheduled commutes.
+            </p>
+
+            {myPendingOffer ? (
+              <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-indigo-950">
+                    You have a pending offer of {formatCurrency(myPendingOffer.proposedContrib)}.
+                  </p>
+                  {myPendingOffer.message && (
+                    <p className="text-xs text-indigo-700 mt-0.5">“{myPendingOffer.message}”</p>
                   )}
                 </div>
-              ) : (
-                <div className="space-y-2">
-                  {request.rideOffers.map((offer) => (
-                    <div
-                      key={offer.id}
-                      className="flex flex-wrap items-center justify-between gap-3 border border-gray-100 rounded-xl px-3 py-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-                          <span className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-[10px] font-bold">
-                            {(offer.driver?.name || 'D').charAt(0).toUpperCase()}
-                          </span>
-                          {offer.driver?.name || 'Driver'}
-                          <span className="text-xs font-medium text-gray-500">
-                            · {formatCurrency(offer.proposedContrib)}
-                          </span>
-                        </div>
-                        {offer.message && (
-                          <p className="mt-1 text-xs text-gray-500">{offer.message}</p>
-                        )}
-                        <p className="mt-1 text-[10px] text-gray-400">{timeAgo(offer.createdAt)}</p>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                            offerStatusStyle[offer.status] || 'bg-gray-100 text-gray-700'
-                          }`}
-                        >
-                          {offer.status}
-                        </span>
-                        {isOwner && offer.status === RIDE_OFFER_STATUS.PENDING && (
-                          request.status !== RIDE_REQUEST_STATUS.CANCELLED &&
-                          request.status !== RIDE_REQUEST_STATUS.EXPIRED &&
-                          request.status !== RIDE_REQUEST_STATUS.BOOKING_CONFIRMED
-                        ) && (
-                          <>
-                            <button
-                              type="button"
-                              disabled={acting === offer.id + RIDE_OFFER_STATUS.ACCEPTED}
-                              onClick={() => respond(offer.id, RIDE_OFFER_STATUS.ACCEPTED)}
-                              className="px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-[11px] font-semibold disabled:opacity-50"
-                            >
-                              Accept
-                            </button>
-                            <button
-                              type="button"
-                              disabled={acting === offer.id + RIDE_OFFER_STATUS.REJECTED}
-                              onClick={() => respond(offer.id, RIDE_OFFER_STATUS.REJECTED)}
-                              className="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-semibold disabled:opacity-50"
-                            >
-                              Decline
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                <button
+                  type="button"
+                  disabled={busyOfferId === myPendingOffer.id}
+                  onClick={() => handleWithdrawOffer(myPendingOffer.id)}
+                  className="px-4 py-2 rounded-xl bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold transition"
+                >
+                  Withdraw Offer
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitOffer} className="space-y-4">
+                <FormError message={offerError} />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <InputField
+                    label="Proposed Contribution (₹)"
+                    name="proposedContrib"
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={proposedContrib}
+                    onChange={(e) => setProposedContrib(e.target.value)}
+                    required
+                  />
+                  <SelectField
+                    label="Link Scheduled Commute (Optional)"
+                    name="linkedCommuteId"
+                    value={linkedCommuteId}
+                    onChange={(e) => setLinkedCommuteId(e.target.value)}
+                    placeholder="Create standalone ride on accept"
+                    options={driverCommutes.map((c) => ({
+                      value: c.id,
+                      label: `${c.origin} → ${c.destination} (${formatDateTime(c.departureTime)})`,
+                    }))}
+                  />
                 </div>
-              )}
-            </section>
+                <InputField
+                  label="Message to Passenger (Optional)"
+                  name="offerMessage"
+                  multiline
+                  rows={2}
+                  value={offerMessage}
+                  onChange={(e) => setOfferMessage(e.target.value)}
+                  placeholder="Share pickup details or vehicle info..."
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={offerSubmitting}
+                    className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition disabled:opacity-60"
+                  >
+                    {offerSubmitting ? 'Submitting Offer...' : 'Send Ride Offer'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
+
+        {/* Incoming Offers (Visible to Owner or Driver's own offers) */}
+        <section className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+          <div className="p-6 border-b border-gray-100">
+            <h2 className="text-lg font-bold text-gray-900">
+              {isOwner ? `Incoming Driver Offers (${offers.length})` : `Your Offers (${offers.length})`}
+            </h2>
           </div>
-        ) : null}
-      </main>
-    </div>
+
+          {offers.length > 0 ? (
+            <div className="divide-y divide-gray-100">
+              {offers.map((offer) => (
+                <div
+                  key={offer.id}
+                  className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge status={offer.status} />
+                      <span className="text-base font-bold text-indigo-700">
+                        {formatCurrency(offer.proposedContrib)}
+                      </span>
+                    </div>
+                    <p className="text-sm font-semibold text-gray-900">
+                      Driver: {offer.driver?.name || 'Community Member'}
+                    </p>
+                    {offer.message && (
+                      <p className="text-xs text-gray-600 bg-gray-50 rounded-xl px-3 py-1.5">
+                        “{offer.message}”
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {isOwner && offer.status === RIDE_OFFER_STATUS.PENDING && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyOfferId === offer.id}
+                          onClick={() => handleRespondOffer(offer.id, RIDE_OFFER_STATUS.ACCEPTED)}
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition disabled:opacity-60"
+                        >
+                          Accept & Confirm Booking
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyOfferId === offer.id}
+                          onClick={() => handleRespondOffer(offer.id, RIDE_OFFER_STATUS.REJECTED)}
+                          className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition disabled:opacity-60"
+                        >
+                          Decline
+                        </button>
+                      </>
+                    )}
+                    {!isOwner && offer.status === RIDE_OFFER_STATUS.PENDING && (
+                      <button
+                        type="button"
+                        disabled={busyOfferId === offer.id}
+                        onClick={() => handleWithdrawOffer(offer.id)}
+                        className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition disabled:opacity-60"
+                      >
+                        Withdraw
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="p-8 text-center text-sm text-gray-400">
+              No offers on this ride request yet.
+            </div>
+          )}
+        </section>
+
+        {/* Matching Community Commutes (Passenger Owner View) */}
+        {isOwner && (
+          <section className="space-y-4">
+            <div>
+              <h2 className="text-lg font-bold text-gray-900">
+                Matching Community Commutes ({matches.length})
+              </h2>
+              <p className="text-xs text-gray-500">
+                Scheduled drives along a similar route that currently have seats available
+              </p>
+            </div>
+
+            {matches.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {matches.map((c) => (
+                  <CommuteCard
+                    key={c.id}
+                    commute={c}
+                    actions={
+                      <Link
+                        to={`/commutes/${c.id}`}
+                        className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
+                      >
+                        View & Book Seat
+                      </Link>
+                    }
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center text-sm text-gray-400">
+                No matching scheduled commutes found yet. Check back or wait for driver offers!
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+
+      <Modal
+        isOpen={showCancelModal}
+        onClose={() => setShowCancelModal(false)}
+        title="Cancel Ride Request?"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowCancelModal(false)}
+              autoFocus
+              className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition"
+            >
+              Keep Request
+            </button>
+            <button
+              type="button"
+              onClick={handleCancelRequest}
+              disabled={cancelling}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition disabled:opacity-60"
+            >
+              {cancelling ? 'Cancelling...' : 'Cancel Request'}
+            </button>
+          </>
+        }
+      >
+        <p>
+          Are you sure you want to cancel this ride request? All pending offers will be automatically
+          rejected.
+        </p>
+      </Modal>
+    </AppLayout>
   );
 }

@@ -1,115 +1,271 @@
 // client/src/pages/bookings/MyBookingsPage.jsx
-// OWNER: Member 3 — passenger bookings.
+// Lists user's bookings as passenger or driver with status filters and actions.
 
-import { useEffect, useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import Navbar from '../../components/common/Navbar';
-import * as bookingService from '../../services/bookingService';
+import AppLayout from '../../components/common/AppLayout';
+import LoadingSpinner from '../../components/common/LoadingSpinner';
+import Modal from '../../components/common/Modal';
+import BookingCard from '../../components/cards/BookingCard';
+import FormError from '../../components/forms/FormError';
+import { useBookings } from '../../hooks/useBookings';
 import { BOOKING_STATUS } from '../../utils/constants';
-import { formatDate, formatTime, formatCurrency } from '../../utils/formatters';
+import { getErrorMessage } from '../../utils/formatters';
 
-const statusStyle = {
-  [BOOKING_STATUS.PENDING]: 'bg-amber-100 text-amber-700',
-  [BOOKING_STATUS.ACCEPTED]: 'bg-green-100 text-green-700',
-  [BOOKING_STATUS.REJECTED]: 'bg-red-100 text-red-700',
-  [BOOKING_STATUS.CANCELLED]: 'bg-gray-100 text-gray-600',
-  [BOOKING_STATUS.COMPLETED]: 'bg-blue-100 text-blue-700',
-  [BOOKING_STATUS.EXPIRED]: 'bg-gray-100 text-gray-600',
-};
+const STATUS_TABS = [
+  { label: 'All', value: '' },
+  { label: 'Pending', value: BOOKING_STATUS.PENDING },
+  { label: 'Accepted', value: BOOKING_STATUS.ACCEPTED },
+  { label: 'Completed', value: BOOKING_STATUS.COMPLETED },
+  { label: 'Rejected', value: BOOKING_STATUS.REJECTED },
+  { label: 'Cancelled', value: BOOKING_STATUS.CANCELLED },
+];
 
 export default function MyBookingsPage() {
-  const [bookings, setBookings] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [acting, setActing] = useState(null);
+  const [roleTab, setRoleTab] = useState('passenger'); // 'passenger' | 'driver'
+  const [statusFilter, setStatusFilter] = useState('');
+  const { bookings, loading, error, fetchBookings, updateStatus, completeBooking } = useBookings();
 
-  const load = async () => {
-    setLoading(true);
-    setError(null);
+  const [busyId, setBusyId] = useState(null);
+  const [actionError, setActionError] = useState(null);
+  const [cancelTarget, setCancelTarget] = useState(null);
+
+  useEffect(() => {
+    const params = { as: roleTab };
+    if (statusFilter) params.status = statusFilter;
+    fetchBookings(params);
+  }, [roleTab, statusFilter, fetchBookings]);
+
+  const handleStatusUpdate = async (id, status) => {
     try {
-      const res = await bookingService.list();
-      setBookings(res.data.data || []);
+      setBusyId(id);
+      setActionError(null);
+      await updateStatus(id, status);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load your bookings.');
+      setActionError(getErrorMessage(err, 'Failed to update booking status.'));
     } finally {
-      setLoading(false);
+      setBusyId(null);
     }
   };
 
-  useEffect(() => { load(); }, []);
-
-  const handleCancel = async (id) => {
-    if (!window.confirm('Cancel this booking request?')) return;
-    setActing(id);
+  const handleComplete = async (id) => {
     try {
-      await bookingService.updateStatus(id, BOOKING_STATUS.CANCELLED);
-      await load();
+      setBusyId(id);
+      setActionError(null);
+      await completeBooking(id);
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to cancel booking.');
+      setActionError(getErrorMessage(err, 'Failed to mark booking as completed.'));
     } finally {
-      setActing(null);
+      setBusyId(null);
     }
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!cancelTarget) return;
+    await handleStatusUpdate(cancelTarget.id, BOOKING_STATUS.CANCELLED);
+    setCancelTarget(null);
   };
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Navbar />
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+    <AppLayout>
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">My bookings</h1>
-            <p className="text-sm text-gray-500 mt-1">Seats you’ve requested or booked on commutes.</p>
+            <h1 className="text-2xl font-bold text-gray-900 tracking-tight">My Bookings</h1>
+            <p className="text-sm text-gray-500 mt-1">
+              Manage your booked seats, incoming passenger requests, and trip completions
+            </p>
           </div>
-          <Link to="/discover" className="self-start px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm shadow-indigo-200">
-            Find a ride
+          <Link
+            to="/discover"
+            className="self-start sm:self-auto px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition shadow-sm"
+          >
+            🔍 Find More Rides
           </Link>
         </div>
 
+        {/* Role Switcher */}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setRoleTab('passenger')}
+            className={`px-4 py-2 rounded-xl text-sm font-semibold transition ${
+              roleTab === 'passenger'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+            }`}
+          >
+            🎒 As Passenger
+          </button>
+          <button
+            type="button"
+            onClick={() => setRoleTab('driver')}
+            className={`px-4 py-2 rounded-xl text-sm font-semibold transition ${
+              roleTab === 'driver'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+            }`}
+          >
+            🚗 As Driver
+          </button>
+        </div>
+
+        {/* Status Filter Pills */}
+        <div className="bg-white p-3 rounded-2xl border border-gray-100 shadow-sm flex flex-wrap gap-2">
+          {STATUS_TABS.map((tab) => (
+            <button
+              key={tab.value || 'all'}
+              type="button"
+              onClick={() => setStatusFilter(tab.value)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition ${
+                statusFilter === tab.value
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <FormError message={error || actionError} />
+
         {loading ? (
-          <div className="space-y-3">{[0,1,2].map(i => <div key={i} className="h-28 rounded-3xl bg-white border border-gray-100 animate-pulse" />)}</div>
-        ) : error ? (
-          <div className="bg-white rounded-3xl border border-red-100 p-8 text-center text-sm text-red-600">{error}</div>
-        ) : bookings.length === 0 ? (
-          <div className="bg-white rounded-3xl border border-gray-100 p-10 text-center">
-            <div className="text-4xl mb-2">🎫</div>
-            <h2 className="font-bold text-gray-900">No bookings yet</h2>
-            <p className="text-sm text-gray-500 mt-1">When you request a seat on a commute, it will show up here.</p>
-            <Link to="/discover" className="inline-block mt-4 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">Browse commutes</Link>
-          </div>
-        ) : (
-          <div className="space-y-3">
+          <LoadingSpinner label="Loading bookings..." />
+        ) : bookings.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {bookings.map((b) => {
-              const commute = b.commute;
-              const cancellable = [BOOKING_STATUS.PENDING, BOOKING_STATUS.ACCEPTED].includes(b.status);
+              const canNegotiate = [BOOKING_STATUS.PENDING, BOOKING_STATUS.ACCEPTED].includes(
+                b.status
+              );
               return (
-                <article key={b.id} className="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 sm:p-6">
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2 text-base font-bold text-gray-900">
-                        <span>{commute?.origin || 'Commute'}</span><span className="text-indigo-500">→</span><span>{commute?.destination || ''}</span>
-                      </div>
-                      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1.5 text-xs text-gray-500">
-                        {commute?.departureTime && <span>🗓️ {formatDate(commute.departureTime)} · {formatTime(commute.departureTime)}</span>}
-                        <span>{b.seatsBooked} seat{b.seatsBooked === 1 ? '' : 's'}</span>
-                        <span>{formatCurrency(b.agreedContribution)}</span>
-                        {commute?.driver?.name && <span>Driver: {commute.driver.name}</span>}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${statusStyle[b.status] || 'bg-gray-100 text-gray-700'}`}>{b.status}</span>
-                      {cancellable && (
-                        <button type="button" disabled={acting === b.id} onClick={() => handleCancel(b.id)} className="text-xs font-semibold text-red-600 hover:text-red-700 disabled:opacity-50">
-                          Cancel
+                <BookingCard
+                  key={b.id}
+                  booking={b}
+                  role={roleTab}
+                  actions={
+                    <>
+                      {roleTab === 'driver' && b.status === BOOKING_STATUS.PENDING && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busyId === b.id}
+                            onClick={() => handleStatusUpdate(b.id, BOOKING_STATUS.ACCEPTED)}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition disabled:opacity-60"
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === b.id}
+                            onClick={() => handleStatusUpdate(b.id, BOOKING_STATUS.REJECTED)}
+                            className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition disabled:opacity-60"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+
+                      {b.status === BOOKING_STATUS.ACCEPTED && (
+                        <button
+                          type="button"
+                          disabled={busyId === b.id}
+                          onClick={() => handleComplete(b.id)}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition disabled:opacity-60"
+                        >
+                          Complete
                         </button>
                       )}
-                    </div>
-                  </div>
-                </article>
+
+                      {canNegotiate && (
+                        <>
+                          <Link
+                            to={`/bookings/${b.id}/negotiate`}
+                            className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold transition"
+                          >
+                            Negotiate
+                          </Link>
+                          <button
+                            type="button"
+                            disabled={busyId === b.id}
+                            onClick={() => setCancelTarget(b)}
+                            className="px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition disabled:opacity-60"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      )}
+
+                      {b.status === BOOKING_STATUS.COMPLETED && (
+                        <Link
+                          to={`/rate/${b.id}`}
+                          className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition"
+                        >
+                          ★ Rate
+                        </Link>
+                      )}
+
+                      <Link
+                        to={`/bookings/${b.id}`}
+                        className="px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
+                      >
+                        Details
+                      </Link>
+                    </>
+                  }
+                />
               );
             })}
           </div>
+        ) : (
+          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-12 text-center space-y-3">
+            <div className="text-4xl" aria-hidden="true">🎟️</div>
+            <h2 className="text-lg font-bold text-gray-900">No bookings found</h2>
+            <p className="text-sm text-gray-500 max-w-md mx-auto">
+              {roleTab === 'passenger'
+                ? 'Explore available community commutes and request a seat to get started.'
+                : 'When passengers request seats on your commutes, they will appear here.'}
+            </p>
+            <Link
+              to={roleTab === 'passenger' ? '/discover' : '/commutes'}
+              className="inline-flex px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition"
+            >
+              {roleTab === 'passenger' ? 'Discover Rides' : 'View My Commutes'}
+            </Link>
+          </div>
         )}
-      </main>
-    </div>
+      </div>
+
+      <Modal
+        isOpen={Boolean(cancelTarget)}
+        onClose={() => setCancelTarget(null)}
+        title="Cancel Booking?"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCancelTarget(null)}
+              autoFocus
+              className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition"
+            >
+              Keep Booking
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmCancel}
+              disabled={busyId === cancelTarget?.id}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition disabled:opacity-60"
+            >
+              {busyId === cancelTarget?.id ? 'Cancelling...' : 'Confirm Cancel'}
+            </button>
+          </>
+        }
+      >
+        <p>
+          Are you sure you want to cancel this booking? If seats were already reserved, they will be
+          released back to the commute.
+        </p>
+      </Modal>
+    </AppLayout>
   );
 }

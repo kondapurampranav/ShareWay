@@ -1,110 +1,222 @@
 // client/src/pages/commutes/CreateCommutePage.jsx
-// OWNER: Member 2 — create a commute (driver offers a ride).
+// Driver form to publish a new one-off commute.
 
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import Navbar from '../../components/common/Navbar';
+import AppLayout from '../../components/common/AppLayout';
+import InputField from '../../components/forms/InputField';
+import DateTimePicker from '../../components/forms/DateTimePicker';
+import FormError from '../../components/forms/FormError';
 import * as commuteService from '../../services/commuteService';
-import { VEHICLE_TYPE } from '../../utils/constants';
-
-const nowLocal = () => {
-  const d = new Date(Date.now() + 60 * 60 * 1000);
-  d.setSeconds(0, 0);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
+import { VEHICLE_TYPE, VEHICLE_LABELS } from '../../utils/constants';
+import { getErrorMessage, toDateTimeLocalInput } from '../../utils/formatters';
 
 export default function CreateCommutePage() {
   const navigate = useNavigate();
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-  const [form, setForm] = useState({
+
+  const [formData, setFormData] = useState({
     origin: '',
     destination: '',
-    departureTime: nowLocal(),
+    departureTime: '',
     vehicleType: VEHICLE_TYPE.CAR,
-    totalSeats: 3,
-    contributionPerSeat: '',
+    totalSeats: '3',
+    contributionPerSeat: '50',
     notes: '',
   });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
 
-  const onChange = (e) => setForm((p) => ({ ...p, [e.target.name]: e.target.value }));
+  const minDateTime = toDateTimeLocalInput(new Date(Date.now() + 5 * 60 * 1000));
 
-  const onSubmit = async (e) => {
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => {
+      const next = { ...prev, [name]: value };
+      if (name === 'vehicleType' && value === VEHICLE_TYPE.BIKE && Number(prev.totalSeats) > 1) {
+        next.totalSeats = '1';
+      }
+      return next;
+    });
+    setError(null);
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
-    if (!form.origin.trim() || !form.destination.trim()) {
+
+    if (!formData.origin.trim() || !formData.destination.trim()) {
       setError('Origin and destination are required.');
       return;
     }
-    if (!form.contributionPerSeat && form.contributionPerSeat !== 0) {
-      setError('Contribution per seat is required.');
+
+    const departureDate = new Date(formData.departureTime);
+    if (!formData.departureTime || Number.isNaN(departureDate.getTime()) || departureDate <= new Date()) {
+      setError('Please select a future departure date and time.');
       return;
     }
-    setSaving(true);
+
+    const totalSeats = Number(formData.totalSeats);
+    if (!Number.isInteger(totalSeats) || totalSeats < 1 || totalSeats > 10) {
+      setError('Total seats must be a whole number between 1 and 10.');
+      return;
+    }
+
+    const contribution = Number(formData.contributionPerSeat);
+    if (Number.isNaN(contribution) || contribution < 0) {
+      setError('Contribution per seat must be 0 or greater.');
+      return;
+    }
+
     try {
-      await commuteService.create({
-        origin: form.origin.trim(),
-        destination: form.destination.trim(),
-        departureTime: new Date(form.departureTime).toISOString(),
-        vehicleType: form.vehicleType,
-        totalSeats: Number(form.totalSeats),
-        contributionPerSeat: Number(form.contributionPerSeat),
-        notes: form.notes.trim() || undefined,
+      setSubmitting(true);
+      const res = await commuteService.create({
+        origin: formData.origin.trim(),
+        destination: formData.destination.trim(),
+        departureTime: departureDate.toISOString(),
+        vehicleType: formData.vehicleType,
+        totalSeats,
+        contributionPerSeat: contribution,
+        notes: formData.notes.trim() || undefined,
       });
-      navigate('/commutes', { replace: true });
+      const created = res.data?.data;
+      navigate(created?.id ? `/commutes/${created.id}` : '/commutes', { replace: true });
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to create commute.');
+      setError(getErrorMessage(err, 'Failed to publish commute.'));
     } finally {
-      setSaving(false);
+      setSubmitting(false);
     }
   };
 
-  const input = 'w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500';
-  const label = 'block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5';
-
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Navbar />
-      <main className="max-w-2xl mx-auto px-4 py-8">
-        <Link to="/commutes" className="text-xs font-semibold text-gray-500 hover:text-indigo-600">← My commutes</Link>
-        <h1 className="text-2xl font-bold text-gray-900 mt-3">Offer a ride</h1>
-        <p className="text-sm text-gray-500 mt-1">Publish a planned commute so passengers can request a seat.</p>
+    <AppLayout maxWidth="max-w-2xl">
+      <div className="mb-6 flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Post a Commute</h1>
+          <p className="text-sm text-gray-500 mt-1">
+            Share your upcoming drive with verified community members
+          </p>
+        </div>
+        <Link to="/commutes" className="text-xs font-semibold text-gray-600 hover:text-indigo-600">
+          ← Back to My Commutes
+        </Link>
+      </div>
 
-        <form onSubmit={onSubmit} className="mt-6 bg-white rounded-3xl border border-gray-100 shadow-sm p-6 space-y-4">
-          {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+      <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 sm:p-8">
+        <FormError message={error} className="mb-6" />
 
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div><label className={label}>From</label><input name="origin" value={form.origin} onChange={onChange} className={input} placeholder="e.g. Kumaraswamy Layout" required /></div>
-            <div><label className={label}>To</label><input name="destination" value={form.destination} onChange={onChange} className={input} placeholder="e.g. DSCE Campus" required /></div>
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <InputField
+              label="Origin"
+              name="origin"
+              value={formData.origin}
+              onChange={handleChange}
+              placeholder="e.g. Koramangala 4th Block"
+              required
+            />
+            <InputField
+              label="Destination"
+              name="destination"
+              value={formData.destination}
+              onChange={handleChange}
+              placeholder="e.g. DSCE Campus"
+              required
+            />
           </div>
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div><label className={label}>Departure time</label><input type="datetime-local" name="departureTime" value={form.departureTime} onChange={onChange} className={input} required /></div>
-            <div>
-              <label className={label}>Vehicle</label>
-              <select name="vehicleType" value={form.vehicleType} onChange={onChange} className={input}>
-                <option value={VEHICLE_TYPE.CAR}>Car</option>
-                <option value={VEHICLE_TYPE.BIKE}>Bike</option>
-              </select>
+
+          <DateTimePicker
+            label="Departure Date & Time"
+            name="departureTime"
+            value={formData.departureTime}
+            onChange={handleChange}
+            min={minDateTime}
+            required
+          />
+
+          {/* Vehicle Type Radio Group */}
+          <fieldset className="border-0 p-0 m-0">
+            <legend className="text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">
+              Vehicle Type <span aria-hidden="true" className="text-rose-500">*</span>
+            </legend>
+            <div className="grid grid-cols-2 gap-3">
+              {[VEHICLE_TYPE.CAR, VEHICLE_TYPE.BIKE].map((vType) => {
+                const selected = formData.vehicleType === vType;
+                return (
+                  <label
+                    key={vType}
+                    className={`flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] rounded-xl border cursor-pointer text-sm font-semibold transition ${
+                      selected
+                        ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm'
+                        : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="vehicleType"
+                      value={vType}
+                      checked={selected}
+                      onChange={handleChange}
+                      className="accent-indigo-600"
+                    />
+                    <span>{VEHICLE_LABELS[vType]}</span>
+                  </label>
+                );
+              })}
             </div>
-          </div>
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div><label className={label}>Total seats</label><input type="number" min="1" max="10" name="totalSeats" value={form.totalSeats} onChange={onChange} className={input} required /></div>
-            <div><label className={label}>Contribution per seat (₹)</label><input type="number" min="0" step="0.01" name="contributionPerSeat" value={form.contributionPerSeat} onChange={onChange} className={input} placeholder="50" required /></div>
-          </div>
-          <div>
-            <label className={label}>Notes (optional)</label>
-            <textarea name="notes" value={form.notes} onChange={onChange} rows={3} className={input} placeholder="Pickup point, timing notes..." />
+          </fieldset>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <InputField
+              label="Available Seats"
+              name="totalSeats"
+              type="number"
+              min={1}
+              max={10}
+              value={formData.totalSeats}
+              onChange={handleChange}
+              hint="Between 1 and 10 seats"
+              required
+            />
+            <InputField
+              label="Contribution Per Seat (₹)"
+              name="contributionPerSeat"
+              type="number"
+              min={0}
+              step="1"
+              value={formData.contributionPerSeat}
+              onChange={handleChange}
+              hint="Shared fuel/travel cost per passenger"
+              required
+            />
           </div>
 
-          <div className="flex gap-3 pt-2">
-            <button type="submit" disabled={saving} className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold disabled:opacity-60">
-              {saving ? 'Publishing…' : 'Publish commute'}
+          <InputField
+            label="Trip Notes (Optional)"
+            name="notes"
+            multiline
+            rows={3}
+            value={formData.notes}
+            onChange={handleChange}
+            placeholder="Pickup landmarks, helmet/luggage details, or route preferences..."
+          />
+
+          <div className="pt-2 flex items-center justify-end gap-3">
+            <Link
+              to="/commutes"
+              className="px-5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold transition"
+            >
+              Cancel
+            </Link>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition disabled:opacity-60"
+            >
+              {submitting ? 'Publishing...' : 'Publish Commute'}
             </button>
-            <Link to="/commutes" className="px-5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold">Cancel</Link>
           </div>
         </form>
-      </main>
-    </div>
+      </div>
+    </AppLayout>
   );
 }

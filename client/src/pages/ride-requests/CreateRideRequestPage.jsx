@@ -1,100 +1,204 @@
 // client/src/pages/ride-requests/CreateRideRequestPage.jsx
-// OWNER: Member 3 — passenger posts a ride request.
+// Passenger form to publish a new ride request.
 
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import Navbar from '../../components/common/Navbar';
+import AppLayout from '../../components/common/AppLayout';
+import InputField from '../../components/forms/InputField';
+import DateTimePicker from '../../components/forms/DateTimePicker';
+import FormError from '../../components/forms/FormError';
 import * as rideRequestService from '../../services/rideRequestService';
-import { VEHICLE_TYPE } from '../../utils/constants';
-
-const nowLocal = () => {
-  const d = new Date(Date.now() + 60 * 60 * 1000);
-  d.setSeconds(0, 0);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
+import { VEHICLE_TYPE, VEHICLE_LABELS } from '../../utils/constants';
+import { getErrorMessage, toDateTimeLocalInput } from '../../utils/formatters';
 
 export default function CreateRideRequestPage() {
   const navigate = useNavigate();
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-  const [form, setForm] = useState({
+
+  const [formData, setFormData] = useState({
     origin: '',
     destination: '',
-    desiredDeparture: nowLocal(),
-    maxContribution: '',
+    desiredDeparture: '',
+    maxContribution: '60',
     vehiclePreference: '',
     notes: '',
   });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
 
-  const onChange = (e) => setForm((p) => ({ ...p, [e.target.name]: e.target.value }));
+  const minDateTime = toDateTimeLocalInput(new Date(Date.now() + 5 * 60 * 1000));
 
-  const onSubmit = async (e) => {
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    setError(null);
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
-    if (!form.origin.trim() || !form.destination.trim()) return setError('Origin and destination are required.');
-    if (form.maxContribution === '' || Number(form.maxContribution) < 0) return setError('Max contribution is required.');
-    setSaving(true);
+
+    if (!formData.origin.trim() || !formData.destination.trim()) {
+      setError('Origin and destination are required.');
+      return;
+    }
+
+    const departure = new Date(formData.desiredDeparture);
+    if (!formData.desiredDeparture || Number.isNaN(departure.getTime()) || departure <= new Date()) {
+      setError('Please select a future desired departure date and time.');
+      return;
+    }
+
+    const maxContrib = Number(formData.maxContribution);
+    if (Number.isNaN(maxContrib) || maxContrib < 0) {
+      setError('Maximum contribution must be 0 or greater.');
+      return;
+    }
+
     try {
-      await rideRequestService.create({
-        origin: form.origin.trim(),
-        destination: form.destination.trim(),
-        desiredDeparture: new Date(form.desiredDeparture).toISOString(),
-        maxContribution: Number(form.maxContribution),
-        vehiclePreference: form.vehiclePreference || undefined,
-        notes: form.notes.trim() || undefined,
+      setSubmitting(true);
+      const res = await rideRequestService.create({
+        origin: formData.origin.trim(),
+        destination: formData.destination.trim(),
+        desiredDeparture: departure.toISOString(),
+        maxContribution: maxContrib,
+        vehiclePreference: formData.vehiclePreference || undefined,
+        notes: formData.notes.trim() || undefined,
       });
-      navigate('/ride-requests', { replace: true });
+      const created = res.data?.data;
+      navigate(created?.id ? `/ride-requests/${created.id}` : '/ride-requests', { replace: true });
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to create ride request.');
+      setError(getErrorMessage(err, 'Failed to publish ride request.'));
     } finally {
-      setSaving(false);
+      setSubmitting(false);
     }
   };
 
-  const input = 'w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500';
-  const label = 'block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5';
+  const vehicleChoices = [
+    { value: '', label: '🚘 Any Vehicle' },
+    { value: VEHICLE_TYPE.CAR, label: VEHICLE_LABELS.CAR },
+    { value: VEHICLE_TYPE.BIKE, label: VEHICLE_LABELS.BIKE },
+  ];
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Navbar />
-      <main className="max-w-2xl mx-auto px-4 py-8">
-        <Link to="/ride-requests" className="text-xs font-semibold text-gray-500 hover:text-indigo-600">← My ride requests</Link>
-        <h1 className="text-2xl font-bold text-gray-900 mt-3">Request a ride</h1>
-        <p className="text-sm text-gray-500 mt-1">Let drivers in your community know where you need to go.</p>
+    <AppLayout maxWidth="max-w-2xl">
+      <div className="mb-6 flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Request a Ride</h1>
+          <p className="text-sm text-gray-500 mt-1">
+            Let community drivers know where and when you need a ride
+          </p>
+        </div>
+        <Link
+          to="/ride-requests"
+          className="text-xs font-semibold text-gray-600 hover:text-indigo-600"
+        >
+          ← My Ride Requests
+        </Link>
+      </div>
 
-        <form onSubmit={onSubmit} className="mt-6 bg-white rounded-3xl border border-gray-100 shadow-sm p-6 space-y-4">
-          {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+      <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 sm:p-8">
+        <FormError message={error} className="mb-6" />
 
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div><label className={label}>From</label><input name="origin" value={form.origin} onChange={onChange} className={input} placeholder="e.g. Banashankari" required /></div>
-            <div><label className={label}>To</label><input name="destination" value={form.destination} onChange={onChange} className={input} placeholder="e.g. DSCE Campus" required /></div>
-          </div>
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div><label className={label}>Desired departure</label><input type="datetime-local" name="desiredDeparture" value={form.desiredDeparture} onChange={onChange} className={input} required /></div>
-            <div><label className={label}>Max contribution (₹)</label><input type="number" min="0" step="0.01" name="maxContribution" value={form.maxContribution} onChange={onChange} className={input} placeholder="60" required /></div>
-          </div>
-          <div>
-            <label className={label}>Vehicle preference (optional)</label>
-            <select name="vehiclePreference" value={form.vehiclePreference} onChange={onChange} className={input}>
-              <option value="">No preference</option>
-              <option value={VEHICLE_TYPE.CAR}>Car</option>
-              <option value={VEHICLE_TYPE.BIKE}>Bike</option>
-            </select>
-          </div>
-          <div>
-            <label className={label}>Notes (optional)</label>
-            <textarea name="notes" value={form.notes} onChange={onChange} rows={3} className={input} placeholder="Any pickup details..." />
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <InputField
+              label="Pickup Origin"
+              name="origin"
+              value={formData.origin}
+              onChange={handleChange}
+              placeholder="e.g. HSR Layout"
+              required
+            />
+            <InputField
+              label="Destination"
+              name="destination"
+              value={formData.destination}
+              onChange={handleChange}
+              placeholder="e.g. DSCE Campus"
+              required
+            />
           </div>
 
-          <div className="flex gap-3 pt-2">
-            <button type="submit" disabled={saving} className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold disabled:opacity-60">
-              {saving ? 'Posting…' : 'Post request'}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <DateTimePicker
+              label="Desired Departure"
+              name="desiredDeparture"
+              value={formData.desiredDeparture}
+              onChange={handleChange}
+              min={minDateTime}
+              required
+            />
+            <InputField
+              label="Max Contribution (₹)"
+              name="maxContribution"
+              type="number"
+              min={0}
+              step="1"
+              value={formData.maxContribution}
+              onChange={handleChange}
+              hint="Maximum cost share you're comfortable offering"
+              required
+            />
+          </div>
+
+          <fieldset className="border-0 p-0 m-0">
+            <legend className="text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">
+              Vehicle Preference (Optional)
+            </legend>
+            <div className="grid grid-cols-3 gap-3">
+              {vehicleChoices.map((choice) => {
+                const selected = formData.vehiclePreference === choice.value;
+                return (
+                  <label
+                    key={choice.value || 'any'}
+                    className={`flex items-center justify-center gap-1.5 px-3 py-3 min-h-[48px] rounded-xl border cursor-pointer text-xs sm:text-sm font-semibold transition ${
+                      selected
+                        ? 'bg-indigo-50 border-indigo-500 text-indigo-700'
+                        : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="vehiclePreference"
+                      value={choice.value}
+                      checked={selected}
+                      onChange={handleChange}
+                      className="accent-indigo-600"
+                    />
+                    <span>{choice.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <InputField
+            label="Notes (Optional)"
+            name="notes"
+            multiline
+            rows={3}
+            value={formData.notes}
+            onChange={handleChange}
+            placeholder="Flexible pickup points, time flexibility, luggage..."
+          />
+
+          <div className="pt-2 flex items-center justify-end gap-3">
+            <Link
+              to="/ride-requests"
+              className="px-5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold transition"
+            >
+              Cancel
+            </Link>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition disabled:opacity-60"
+            >
+              {submitting ? 'Publishing...' : 'Publish Ride Request'}
             </button>
-            <Link to="/ride-requests" className="px-5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold">Cancel</Link>
           </div>
         </form>
-      </main>
-    </div>
+      </div>
+    </AppLayout>
   );
 }

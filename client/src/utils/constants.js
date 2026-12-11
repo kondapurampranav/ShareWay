@@ -46,6 +46,34 @@ export const RIDE_OFFER_STATUS = {
   WITHDRAWN: 'WITHDRAWN',
 };
 
+export const CONTRIBUTION_PROPOSAL_STATUS = {
+  PENDING: 'PENDING',
+  ACCEPTED: 'ACCEPTED',
+  REJECTED: 'REJECTED',
+};
+
+export const REPORT_STATUS = {
+  OPEN: 'OPEN',
+  UNDER_REVIEW: 'UNDER_REVIEW',
+  RESOLVED: 'RESOLVED',
+  DISMISSED: 'DISMISSED',
+};
+
+export const NOTIFICATION_TYPE = {
+  BOOKING_REQUEST: 'BOOKING_REQUEST',
+  BOOKING_ACCEPTED: 'BOOKING_ACCEPTED',
+  BOOKING_REJECTED: 'BOOKING_REJECTED',
+  BOOKING_CANCELLED: 'BOOKING_CANCELLED',
+  OFFER_RECEIVED: 'OFFER_RECEIVED',
+  OFFER_ACCEPTED: 'OFFER_ACCEPTED',
+  OFFER_REJECTED: 'OFFER_REJECTED',
+  CONTRIBUTION_PROPOSAL: 'CONTRIBUTION_PROPOSAL',
+  CONTRIBUTION_ACCEPTED: 'CONTRIBUTION_ACCEPTED',
+  CONTRIBUTION_REJECTED: 'CONTRIBUTION_REJECTED',
+  COMMUTE_REMINDER: 'COMMUTE_REMINDER',
+  TRIP_STATUS_UPDATE: 'TRIP_STATUS_UPDATE',
+};
+
 export const VEHICLE_TYPE = {
   BIKE: 'BIKE',
   CAR: 'CAR',
@@ -55,3 +83,14 @@ export const VEHICLE_LABELS = {
   BIKE: '🏍️ Bike',
   CAR: '🚗 Car',
 };
+
+// Backend recurringSchedule.service.js normalizes Sunday 0 -> 7 (1=Mon .. 7=Sun)
+export const WEEKDAYS = [
+  { value: 1, short: 'Mon', label: 'Monday' },
+  { value: 2, short: 'Tue', label: 'Tuesday' },
+  { value: 3, short: 'Wed', label: 'Wednesday' },
+  { value: 4, short: 'Thu', label: 'Thursday' },
+  { value: 5, short: 'Fri', label: 'Friday' },
+  { value: 6, short: 'Sat', label: 'Saturday' },
+  { value: 7, short: 'Sun', label: 'Sunday' },
+];

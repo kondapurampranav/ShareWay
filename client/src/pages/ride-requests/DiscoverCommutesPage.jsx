@@ -1,428 +1,358 @@
 // client/src/pages/ride-requests/DiscoverCommutesPage.jsx
-// OWNER: Member 3 — passenger commute discovery.
+// Community discovery hub: search driver commutes and browse passenger ride requests.
 
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
-import Navbar from '../../components/common/Navbar';
-import * as commuteService from '../../services/commuteService';
+import { useState, useEffect, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import AppLayout from '../../components/common/AppLayout';
+import LoadingSpinner from '../../components/common/LoadingSpinner';
+import Modal from '../../components/common/Modal';
+import CommuteCard from '../../components/cards/CommuteCard';
+import RideRequestCard from '../../components/cards/RideRequestCard';
+import InputField from '../../components/forms/InputField';
+import SelectField from '../../components/forms/SelectField';
+import DateTimePicker from '../../components/forms/DateTimePicker';
+import FormError from '../../components/forms/FormError';
+import { useCommutes } from '../../hooks/useCommutes';
+import { useRideRequests } from '../../hooks/useRideRequests';
 import * as bookingService from '../../services/bookingService';
-import { BOOKING_STATUS, VEHICLE_LABELS } from '../../utils/constants';
-import { formatDate, formatTime, formatCurrency } from '../../utils/formatters';
-
-const ACTIVE_BOOKING_STATUSES = [BOOKING_STATUS.PENDING, BOOKING_STATUS.ACCEPTED];
-
-const EMPTY_FILTERS = { origin: '', destination: '', date: '', seats: '1' };
-
-const inputClass =
-  'w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-800 ' +
-  'placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 ' +
-  'focus:border-transparent transition';
-
-const labelClass = 'block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5';
-
-function CommuteResultCard({ commute, isOwnRide, hasRequested, isRequesting, onRequest }) {
-  const seatsLeft = commute.availableSeats;
-  const isFull = seatsLeft <= 0;
-
-  let buttonLabel = 'Request seat';
-  let buttonDisabled = false;
-
-  if (isOwnRide) {
-    buttonLabel = 'Your ride';
-    buttonDisabled = true;
-  } else if (hasRequested) {
-    buttonLabel = 'Requested';
-    buttonDisabled = true;
-  } else if (isFull) {
-    buttonLabel = 'Fully booked';
-    buttonDisabled = true;
-  } else if (isRequesting) {
-    buttonLabel = 'Requesting…';
-    buttonDisabled = true;
-  }
-
-  return (
-    <article className="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 sm:p-6">
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-base font-bold text-gray-900">
-            <span className="truncate">{commute.origin}</span>
-            <span className="text-indigo-500">→</span>
-            <span className="truncate">{commute.destination}</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-gray-500">
-            <span>🗓️ {formatDate(commute.departureTime)}</span>
-            <span>🕒 {formatTime(commute.departureTime)}</span>
-            <span>{VEHICLE_LABELS[commute.vehicleType] || commute.vehicleType}</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 mt-3">
-            <span
-              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                isFull
-                  ? 'bg-red-100 text-red-700'
-                  : seatsLeft === 1
-                  ? 'bg-amber-100 text-amber-700'
-                  : 'bg-green-100 text-green-700'
-              }`}
-            >
-              {isFull ? 'Fully booked' : `${seatsLeft} seat${seatsLeft === 1 ? '' : 's'} left`}
-            </span>
-
-            <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-700">
-              {formatCurrency(commute.contributionPerSeat)} / seat
-            </span>
-
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700">
-              <span className="w-4 h-4 rounded-full bg-indigo-200 text-indigo-800 flex items-center justify-center text-[9px] font-bold">
-                {(commute.driver?.name || 'D').charAt(0).toUpperCase()}
-              </span>
-              {commute.driver?.name || 'Driver'}
-            </span>
-          </div>
-
-          {commute.notes && (
-            <p className="mt-3 text-xs text-gray-500 bg-gray-50 rounded-xl px-3 py-2">
-              {commute.notes}
-            </p>
-          )}
-        </div>
-
-        <div className="sm:w-40 sm:flex sm:flex-col sm:items-end">
-          <button
-            type="button"
-            onClick={() => onRequest(commute)}
-            disabled={buttonDisabled}
-            className={`w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-semibold transition ${
-              buttonDisabled
-                ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm shadow-indigo-200'
-            }`}
-          >
-            {buttonLabel}
-          </button>
-          {isOwnRide && (
-            <p className="text-[10px] text-gray-400 mt-2 sm:text-right">
-              You are driving this ride.
-            </p>
-          )}
-        </div>
-      </div>
-    </article>
-  );
-}
+import { formatDateTime, formatCurrency, getErrorMessage } from '../../utils/formatters';
 
 export default function DiscoverCommutesPage() {
-  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState('commutes');
 
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
-  const [commutes, setCommutes] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [notice, setNotice] = useState(null);
-  const [myCommuteIds, setMyCommuteIds] = useState(() => new Set());
-  const [requestingId, setRequestingId] = useState(null);
+  // Search filters
+  const [origin, setOrigin] = useState('');
+  const [destination, setDestination] = useState('');
+  const [date, setDate] = useState('');
+  const [seats, setSeats] = useState('1');
 
-  const today = new Date();
-  const minDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
-    today.getDate()
-  ).padStart(2, '0')}`;
+  const {
+    commutes,
+    loading: loadingCommutes,
+    error: commuteError,
+    searchCommutes,
+  } = useCommutes();
 
-  const buildParams = (source) => {
-    const params = { seats: Number(source.seats) || 1 };
-    if (source.origin.trim()) params.origin = source.origin.trim();
-    if (source.destination.trim()) params.destination = source.destination.trim();
-    if (source.date) params.date = source.date;
-    return params;
+  const {
+    rideRequests,
+    loading: loadingRequests,
+    error: requestError,
+    discoverRequests,
+  } = useRideRequests();
+
+  // Quick booking modal state
+  const [bookingCommute, setBookingCommute] = useState(null);
+  const [bookSeats, setBookSeats] = useState('1');
+  const [bookSubmitting, setBookSubmitting] = useState(false);
+  const [bookError, setBookError] = useState(null);
+
+  const runSearch = useCallback(() => {
+    const baseFilters = {};
+    if (origin.trim()) baseFilters.origin = origin.trim();
+    if (destination.trim()) baseFilters.destination = destination.trim();
+    if (date) baseFilters.date = date;
+
+    if (activeTab === 'commutes') {
+      searchCommutes({ ...baseFilters, seats: Number(seats) || 1 });
+    } else {
+      discoverRequests(baseFilters);
+    }
+  }, [activeTab, origin, destination, date, seats, searchCommutes, discoverRequests]);
+
+  useEffect(() => {
+    runSearch();
+  }, [activeTab]); // Initial load & tab switch
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    runSearch();
   };
 
-  const loadCommutes = async (source = filters) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await commuteService.search(buildParams(source));
-      setCommutes(res.data.data || []);
-    } catch (err) {
-      setCommutes([]);
-      setError(
-        err.response?.data?.message ||
-          (!err.response
-            ? 'Cannot reach the server. Make sure the backend is running.'
-            : 'Failed to load available commutes.')
-      );
-    } finally {
-      setLoading(false);
+  const handleResetFilters = () => {
+    setOrigin('');
+    setDestination('');
+    setDate('');
+    setSeats('1');
+    if (activeTab === 'commutes') {
+      searchCommutes({ seats: 1 });
+    } else {
+      discoverRequests({});
     }
   };
 
-  // Load rides and the user's active bookings in parallel on mount.
-  useEffect(() => {
-    loadCommutes(EMPTY_FILTERS);
-
-    bookingService
-      .list()
-      .then((res) => {
-        const ids = (res.data.data || [])
-          .filter((b) => ACTIVE_BOOKING_STATUSES.includes(b.status))
-          .map((b) => b.commuteId);
-        setMyCommuteIds(new Set(ids));
-      })
-      .catch(() => {
-        // Non-fatal: the server still rejects duplicate active bookings.
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const handleFilterChange = (e) => {
-    const { name, value } = e.target;
-    setFilters((prev) => ({ ...prev, [name]: value }));
-  };
-
-  const handleSearch = (e) => {
+  const handleQuickBook = async (e) => {
     e.preventDefault();
-    setNotice(null);
-    loadCommutes(filters);
-  };
-
-  const handleReset = () => {
-    setFilters(EMPTY_FILTERS);
-    setNotice(null);
-    loadCommutes(EMPTY_FILTERS);
-  };
-
-  const handleRequestSeat = async (commute) => {
-    setRequestingId(commute.id);
-    setNotice(null);
+    if (!bookingCommute) return;
+    setBookError(null);
     try {
-      await bookingService.create({ commuteId: commute.id, seatsBooked: 1 });
-      setMyCommuteIds((prev) => new Set(prev).add(commute.id));
-      setNotice({
-        type: 'success',
-        text: `Seat requested for ${commute.origin} → ${commute.destination}. The driver will review it.`,
+      setBookSubmitting(true);
+      const res = await bookingService.create(bookingCommute.id, {
+        seatsBooked: Number(bookSeats) || 1,
+        agreedContribution: Number(bookingCommute.contributionPerSeat),
       });
+      const created = res.data?.data;
+      setBookingCommute(null);
+      navigate(created?.id ? `/bookings/${created.id}` : '/bookings');
     } catch (err) {
-      const status = err.response?.status;
-      const message =
-        err.response?.data?.message ||
-        (!err.response
-          ? 'Cannot reach the server. Make sure the backend is running.'
-          : 'Could not request a seat.');
-
-      // 409 means the user already has an active booking on this ride.
-      if (status === 409) {
-        setMyCommuteIds((prev) => new Set(prev).add(commute.id));
-      }
-      setNotice({ type: 'error', text: message });
+      setBookError(getErrorMessage(err, 'Failed to request seat.'));
     } finally {
-      setRequestingId(null);
+      setBookSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Navbar />
-
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        {/* Hero */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
-              Find your next ride
+    <AppLayout>
+      <div className="space-y-6">
+        {/* Hero / Header */}
+        <div className="bg-gradient-to-r from-indigo-600 to-blue-600 rounded-3xl p-6 sm:p-8 text-white shadow-lg shadow-indigo-100 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-xl">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+              Discover Community Rides
             </h1>
-            <p className="text-sm text-gray-500 mt-1">
-              Browse verified commutes, or post a request if you need a ride.
+            <p className="text-sm text-indigo-100">
+              Find verified campus & workplace carpools matching your route, or offer a seat to fellow members.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
             <Link
               to="/ride-requests/new"
-              className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm shadow-indigo-200 transition"
+              className="px-4 py-2.5 rounded-xl bg-white text-indigo-700 hover:bg-indigo-50 text-xs font-bold transition shadow-sm"
             >
-              + Request a ride
+              + Request a Ride
             </Link>
             <Link
               to="/commutes/new"
-              className="px-4 py-2.5 rounded-xl bg-gray-900 hover:bg-black text-white text-xs font-semibold transition"
+              className="px-4 py-2.5 rounded-xl bg-indigo-500/40 hover:bg-indigo-500/60 border border-white/30 text-white text-xs font-bold transition"
             >
-              + Offer a ride
+              + Post Commute
             </Link>
           </div>
         </div>
 
-        {user?.memberships?.[0]?.community?.name && (
-          <p className="text-[11px] text-gray-400">
-            Showing rides for <span className="font-semibold text-indigo-700">{user.memberships[0].community.name}</span>
-          </p>
-        )}
+        {/* Mode Switcher Tabs */}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('commutes')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition ${
+              activeTab === 'commutes'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+            }`}
+          >
+            🚗 Available Commutes
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('requests')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition ${
+              activeTab === 'requests'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+            }`}
+          >
+            🙋 Passenger Ride Requests
+          </button>
+        </div>
 
-        {/* Search filters */}
-        <form
-          onSubmit={handleSearch}
-          className="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 sm:p-6"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div>
-              <label htmlFor="origin" className={labelClass}>
-                From
-              </label>
-              <input
-                id="origin"
-                name="origin"
-                type="text"
-                value={filters.origin}
-                onChange={handleFilterChange}
-                placeholder="e.g. Campus Gate"
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="destination" className={labelClass}>
-                To
-              </label>
-              <input
-                id="destination"
-                name="destination"
-                type="text"
-                value={filters.destination}
-                onChange={handleFilterChange}
-                placeholder="e.g. City Centre"
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="date" className={labelClass}>
-                Date
-              </label>
-              <input
-                id="date"
-                name="date"
-                type="date"
-                min={minDate}
-                value={filters.date}
-                onChange={handleFilterChange}
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="seats" className={labelClass}>
-                Seats needed
-              </label>
-              <select
-                id="seats"
+        {/* Search Landmark */}
+        <search className="block bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
+          <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <InputField
+              label="Origin"
+              name="origin"
+              value={origin}
+              onChange={(e) => setOrigin(e.target.value)}
+              placeholder="From location..."
+            />
+            <InputField
+              label="Destination"
+              name="destination"
+              value={destination}
+              onChange={(e) => setDestination(e.target.value)}
+              placeholder="To location..."
+            />
+            <DateTimePicker
+              label="Date"
+              name="date"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+            {activeTab === 'commutes' && (
+              <SelectField
+                label="Min Seats"
                 name="seats"
-                value={filters.seats}
-                onChange={handleFilterChange}
-                className={inputClass}
-              >
-                {[1, 2, 3, 4].map((n) => (
-                  <option key={n} value={n}>
-                    {n} seat{n === 1 ? '' : 's'}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-end gap-2">
+                value={seats}
+                onChange={(e) => setSeats(e.target.value)}
+                options={[
+                  { value: '1', label: '1+ seat' },
+                  { value: '2', label: '2+ seats' },
+                  { value: '3', label: '3+ seats' },
+                  { value: '4', label: '4+ seats' },
+                ]}
+              />
+            )}
+            <div className="flex items-center gap-2">
               <button
                 type="submit"
-                className="flex-1 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm shadow-indigo-200 transition"
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition shadow-sm"
               >
                 Search
               </button>
               <button
                 type="button"
-                onClick={handleReset}
-                className="px-3 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition"
+                onClick={handleResetFilters}
+                className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition"
               >
                 Reset
               </button>
             </div>
-          </div>
-        </form>
+          </form>
+        </search>
 
-        {/* Action feedback */}
-        {notice && (
-          <div
-            role="status"
-            className={`rounded-2xl border px-4 py-3 text-sm ${
-              notice.type === 'success'
-                ? 'bg-green-50 border-green-200 text-green-800'
-                : 'bg-red-50 border-red-200 text-red-700'
-            }`}
-          >
-            {notice.text}
-          </div>
-        )}
+        <FormError message={activeTab === 'commutes' ? commuteError : requestError} />
 
         {/* Results */}
-        <section>
-          <div className="flex items-baseline justify-between mb-3">
-            <h2 className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-              Available rides
-            </h2>
-            {!loading && !error && (
-              <span className="text-[11px] font-medium text-gray-400">
-                {commutes.length} ride{commutes.length === 1 ? '' : 's'} found
-              </span>
-            )}
-          </div>
-
-          {loading ? (
-            <div className="space-y-3" aria-hidden="true">
-              {[0, 1, 2].map((i) => (
-                <div
-                  key={i}
-                  className="h-36 rounded-3xl bg-white border border-gray-100 animate-pulse"
+        {activeTab === 'commutes' ? (
+          loadingCommutes ? (
+            <LoadingSpinner label="Searching available commutes..." />
+          ) : commutes.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {commutes.map((c) => (
+                <CommuteCard
+                  key={c.id}
+                  commute={c}
+                  actions={
+                    <>
+                      <Link
+                        to={`/commutes/${c.id}`}
+                        className="px-3.5 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition"
+                      >
+                        Details
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBookingCommute(c);
+                          setBookSeats('1');
+                          setBookError(null);
+                        }}
+                        className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
+                      >
+                        Request Seat
+                      </button>
+                    </>
+                  }
                 />
               ))}
-            </div>
-          ) : error ? (
-            <div className="bg-white rounded-3xl border border-red-100 p-8 text-center">
-              <p className="text-sm text-red-600">{error}</p>
-              <button
-                type="button"
-                onClick={() => loadCommutes(filters)}
-                className="mt-4 px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
-              >
-                Try again
-              </button>
-            </div>
-          ) : commutes.length === 0 ? (
-            <div className="bg-white rounded-3xl border border-gray-100 p-10 text-center">
-              <div className="text-4xl mb-2">🛣️</div>
-              <h3 className="text-sm font-bold text-gray-900">No rides match your filters</h3>
-              <p className="text-xs text-gray-500 mt-1">
-                Try a different route, date, or clear the filters to see everything.
-              </p>
-              <button
-                type="button"
-                onClick={handleReset}
-                className="mt-4 px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
-              >
-                Clear filters
-              </button>
             </div>
           ) : (
-            <div className="space-y-3">
-              {commutes.map((commute) => (
-                <CommuteResultCard
-                  key={commute.id}
-                  commute={commute}
-                  isOwnRide={commute.driverId === user?.id}
-                  hasRequested={myCommuteIds.has(commute.id)}
-                  isRequesting={requestingId === commute.id}
-                  onRequest={handleRequestSeat}
-                />
-              ))}
+            <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-12 text-center space-y-3">
+              <div className="text-4xl" aria-hidden="true">🗺️</div>
+              <h2 className="text-lg font-bold text-gray-900">No matching commutes found</h2>
+              <p className="text-sm text-gray-500 max-w-md mx-auto">
+                Try broadening your search filters, or publish a ride request so community drivers can offer you a lift.
+              </p>
+              <Link
+                to="/ride-requests/new"
+                className="inline-flex px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition"
+              >
+                Publish a Ride Request
+              </Link>
             </div>
-          )}
-        </section>
-      </main>
-    </div>
+          )
+        ) : loadingRequests ? (
+          <LoadingSpinner label="Discovering passenger requests..." />
+        ) : rideRequests.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {rideRequests.map((req) => (
+              <RideRequestCard
+                key={req.id}
+                rideRequest={req}
+                actions={
+                  <Link
+                    to={`/ride-requests/${req.id}`}
+                    className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
+                  >
+                    View & Make Offer
+                  </Link>
+                }
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-12 text-center space-y-3">
+            <div className="text-4xl" aria-hidden="true">🙋</div>
+            <h2 className="text-lg font-bold text-gray-900">No open ride requests right now</h2>
+            <p className="text-sm text-gray-500 max-w-md mx-auto">
+              Community passengers haven't posted matching requests yet. You can still post your commute directly!
+            </p>
+            <Link
+              to="/commutes/new"
+              className="inline-flex px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition"
+            >
+              Post a Commute
+            </Link>
+          </div>
+        )}
+      </div>
+
+      {/* Quick Seat Request Modal */}
+      <Modal
+        isOpen={Boolean(bookingCommute)}
+        onClose={() => setBookingCommute(null)}
+        title="Request Seat on Commute"
+      >
+        {bookingCommute && (
+          <form onSubmit={handleQuickBook} className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-100 space-y-1">
+              <div className="font-bold text-gray-900">
+                {bookingCommute.origin} → {bookingCommute.destination}
+              </div>
+              <div className="text-xs text-gray-500">
+                🕒 {formatDateTime(bookingCommute.departureTime)} ·{' '}
+                {formatCurrency(bookingCommute.contributionPerSeat)} / seat
+              </div>
+            </div>
+
+            <FormError message={bookError} />
+
+            <SelectField
+              label="Number of Seats"
+              name="bookSeats"
+              value={bookSeats}
+              onChange={(e) => setBookSeats(e.target.value)}
+              options={Array.from(
+                { length: Math.max(1, bookingCommute.availableSeats) },
+                (_, i) => ({
+                  value: String(i + 1),
+                  label: `${i + 1} seat${i === 0 ? '' : 's'}`,
+                })
+              )}
+              required
+            />
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setBookingCommute(null)}
+                className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={bookSubmitting}
+                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition disabled:opacity-60"
+              >
+                {bookSubmitting ? 'Sending...' : 'Confirm Seat Request'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </AppLayout>
   );
 }

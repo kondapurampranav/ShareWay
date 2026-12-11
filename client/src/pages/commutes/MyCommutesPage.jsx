@@ -1,160 +1,192 @@
 // client/src/pages/commutes/MyCommutesPage.jsx
-// OWNER: Member 2 — driver's own commutes + incoming seat requests.
+// Driver's commutes list with status filters and quick management actions.
 
-import { useEffect, useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import Navbar from '../../components/common/Navbar';
-import * as commuteService from '../../services/commuteService';
-import * as bookingService from '../../services/bookingService';
-import { BOOKING_STATUS, COMMUTE_STATUS, VEHICLE_LABELS } from '../../utils/constants';
-import { formatDate, formatTime, formatCurrency } from '../../utils/formatters';
+import AppLayout from '../../components/common/AppLayout';
+import LoadingSpinner from '../../components/common/LoadingSpinner';
+import Modal from '../../components/common/Modal';
+import CommuteCard from '../../components/cards/CommuteCard';
+import FormError from '../../components/forms/FormError';
+import { useCommutes } from '../../hooks/useCommutes';
+import { COMMUTE_STATUS } from '../../utils/constants';
+import { getErrorMessage } from '../../utils/formatters';
 
-const statusStyle = {
-  [COMMUTE_STATUS.SCHEDULED]: 'bg-blue-100 text-blue-700',
-  [COMMUTE_STATUS.IN_PROGRESS]: 'bg-amber-100 text-amber-700',
-  [COMMUTE_STATUS.COMPLETED]: 'bg-green-100 text-green-700',
-  [COMMUTE_STATUS.CANCELLED]: 'bg-red-100 text-red-700',
-};
+const STATUS_TABS = [
+  { label: 'All', value: '' },
+  { label: 'Scheduled', value: COMMUTE_STATUS.SCHEDULED },
+  { label: 'In Progress', value: COMMUTE_STATUS.IN_PROGRESS },
+  { label: 'Completed', value: COMMUTE_STATUS.COMPLETED },
+  { label: 'Cancelled', value: COMMUTE_STATUS.CANCELLED },
+];
 
 export default function MyCommutesPage() {
-  const [commutes, setCommutes] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [acting, setActing] = useState(null);
+  const { commutes, loading, error, fetchDriverCommutes, cancelCommute } = useCommutes();
+  const [statusFilter, setStatusFilter] = useState('');
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [actionError, setActionError] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
 
-  const load = async () => {
-    setLoading(true);
-    setError(null);
+  useEffect(() => {
+    fetchDriverCommutes(statusFilter ? { status: statusFilter } : {});
+  }, [statusFilter, fetchDriverCommutes]);
+
+  const handleConfirmCancel = async () => {
+    if (!cancelTarget) return;
     try {
-      const res = await commuteService.listMine();
-      setCommutes(res.data.data || []);
+      setCancelling(true);
+      setActionError(null);
+      await cancelCommute(cancelTarget.id);
+      setCancelTarget(null);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load your commutes.');
+      setActionError(getErrorMessage(err, 'Failed to cancel commute.'));
     } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { load(); }, []);
-
-  const handleBooking = async (bookingId, status) => {
-    setActing(bookingId + status);
-    try {
-      await bookingService.updateStatus(bookingId, status);
-      await load();
-    } catch (err) {
-      alert(err.response?.data?.message || `Failed to ${status.toLowerCase()} booking.`);
-    } finally {
-      setActing(null);
-    }
-  };
-
-  const handleCancelCommute = async (id) => {
-    if (!window.confirm('Cancel this commute? Active bookings will be cancelled.')) return;
-    setActing(id);
-    try {
-      await commuteService.cancel(id);
-      await load();
-    } catch (err) {
-      alert(err.response?.data?.message || 'Failed to cancel commute.');
-    } finally {
-      setActing(null);
+      setCancelling(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Navbar />
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+    <AppLayout>
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">My commutes</h1>
-            <p className="text-sm text-gray-500 mt-1">Rides you’re offering. Accept or reject seat requests here.</p>
+            <h1 className="text-2xl font-bold text-gray-900 tracking-tight">My Commutes</h1>
+            <p className="text-sm text-gray-500 mt-1">
+              Manage rides you are driving, review seat requests, and track upcoming trips
+            </p>
           </div>
-          <Link to="/commutes/new" className="self-start px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm shadow-indigo-200">
-            + Offer a ride
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to="/recurring"
+              className="px-4 py-2.5 rounded-xl bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-semibold transition shadow-sm"
+            >
+              🔁 Recurring Schedules
+            </Link>
+            <Link
+              to="/commutes/new"
+              className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition shadow-sm"
+            >
+              + Post Commute
+            </Link>
+          </div>
         </div>
 
+        {/* Filter Tabs */}
+        <div className="bg-white p-3 rounded-2xl border border-gray-100 shadow-sm flex flex-wrap gap-2">
+          {STATUS_TABS.map((tab) => {
+            const active = statusFilter === tab.value;
+            return (
+              <button
+                key={tab.value || 'all'}
+                type="button"
+                onClick={() => setStatusFilter(tab.value)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition ${
+                  active
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <FormError message={error || actionError} />
+
+        {/* Commutes Grid */}
         {loading ? (
-          <div className="space-y-3">{[0,1,2].map(i => <div key={i} className="h-32 rounded-3xl bg-white border border-gray-100 animate-pulse" />)}</div>
-        ) : error ? (
-          <div className="bg-white rounded-3xl border border-red-100 p-8 text-center text-sm text-red-600">{error}</div>
-        ) : commutes.length === 0 ? (
-          <div className="bg-white rounded-3xl border border-gray-100 p-10 text-center">
-            <div className="text-4xl mb-2">🚘</div>
-            <h2 className="font-bold text-gray-900">No commutes yet</h2>
-            <p className="text-sm text-gray-500 mt-1">Publish your planned commute so passengers can find it.</p>
-            <Link to="/commutes/new" className="inline-block mt-4 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">Create a commute</Link>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {commutes.map((c) => {
-              const pending = (c.bookings || []).filter((b) => b.status === BOOKING_STATUS.PENDING);
-              const accepted = (c.bookings || []).filter((b) => b.status === BOOKING_STATUS.ACCEPTED);
-              return (
-                <article key={c.id} className="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 sm:p-6">
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2 text-base font-bold text-gray-900">
-                        <span>{c.origin}</span><span className="text-indigo-500">→</span><span>{c.destination}</span>
-                      </div>
-                      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1.5 text-xs text-gray-500">
-                        <span>🗓️ {formatDate(c.departureTime)}</span>
-                        <span>🕒 {formatTime(c.departureTime)}</span>
-                        <span>{VEHICLE_LABELS[c.vehicleType] || c.vehicleType}</span>
-                        <span>{c.availableSeats}/{c.totalSeats} seats free</span>
-                        <span>{formatCurrency(c.contributionPerSeat)}/seat</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${statusStyle[c.status] || 'bg-gray-100 text-gray-700'}`}>{c.status}</span>
-                      {c.status === COMMUTE_STATUS.SCHEDULED && (
-                        <button type="button" onClick={() => handleCancelCommute(c.id)} disabled={acting === c.id} className="text-xs font-semibold text-red-600 hover:text-red-700 disabled:opacity-50">
+          <LoadingSpinner label="Loading your commutes..." />
+        ) : commutes.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {commutes.map((commute) => (
+              <CommuteCard
+                key={commute.id}
+                commute={commute}
+                showDriver={false}
+                actions={
+                  <>
+                    <Link
+                      to={`/commutes/${commute.id}`}
+                      className="px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
+                    >
+                      View & Requests
+                    </Link>
+                    {commute.status === COMMUTE_STATUS.SCHEDULED && (
+                      <>
+                        <Link
+                          to={`/commutes/${commute.id}/edit`}
+                          className="px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition"
+                        >
+                          Edit
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => setCancelTarget(commute)}
+                          className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition"
+                        >
                           Cancel
                         </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {pending.length > 0 && (
-                    <div className="mt-4 border-t border-gray-100 pt-4">
-                      <h3 className="text-[11px] font-bold uppercase tracking-wider text-amber-700 mb-2">Pending requests ({pending.length})</h3>
-                      <div className="space-y-2">
-                        {pending.map((b) => (
-                          <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2">
-                            <span className="text-xs text-amber-900">
-                              <span className="font-semibold">{b.passenger?.name || 'Passenger'}</span>
-                              {' · '}{b.seatsBooked} seat{b.seatsBooked === 1 ? '' : 's'} · {formatCurrency(b.agreedContribution)}
-                            </span>
-                            <div className="flex gap-2">
-                              <button type="button" disabled={acting === b.id + 'ACCEPTED'} onClick={() => handleBooking(b.id, BOOKING_STATUS.ACCEPTED)} className="px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-[11px] font-semibold disabled:opacity-50">Accept</button>
-                              <button type="button" disabled={acting === b.id + 'REJECTED'} onClick={() => handleBooking(b.id, BOOKING_STATUS.REJECTED)} className="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-semibold disabled:opacity-50">Reject</button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {accepted.length > 0 && (
-                    <div className="mt-3 border-t border-gray-100 pt-3">
-                      <h3 className="text-[11px] font-bold uppercase tracking-wider text-green-700 mb-2">Confirmed passengers ({accepted.length})</h3>
-                      <div className="flex flex-wrap gap-2">
-                        {accepted.map((b) => (
-                          <span key={b.id} className="px-2.5 py-1 rounded-lg bg-green-50 border border-green-100 text-[11px] text-green-800">
-                            {b.passenger?.name || 'Passenger'} · {b.seatsBooked} seat{b.seatsBooked === 1 ? '' : 's'}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
+                      </>
+                    )}
+                  </>
+                }
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-12 text-center space-y-3">
+            <div className="text-4xl" aria-hidden="true">🚗</div>
+            <h2 className="text-lg font-bold text-gray-900">No commutes found</h2>
+            <p className="text-sm text-gray-500 max-w-md mx-auto">
+              Share your daily drive or campus trip so verified community members can split travel costs with you.
+            </p>
+            <div className="pt-2">
+              <Link
+                to="/commutes/new"
+                className="inline-flex px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition shadow-sm"
+              >
+                Post Your First Commute
+              </Link>
+            </div>
           </div>
         )}
-      </main>
-    </div>
+      </div>
+
+      {/* Cancel confirmation modal */}
+      <Modal
+        isOpen={Boolean(cancelTarget)}
+        onClose={() => setCancelTarget(null)}
+        title="Cancel Commute?"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCancelTarget(null)}
+              autoFocus
+              className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition"
+            >
+              Keep Commute
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmCancel}
+              disabled={cancelling}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition disabled:opacity-60"
+            >
+              {cancelling ? 'Cancelling...' : 'Yes, Cancel Commute'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-gray-600">
+          Are you sure you want to cancel your commute from{' '}
+          <span className="font-semibold text-gray-900">{cancelTarget?.origin}</span> to{' '}
+          <span className="font-semibold text-gray-900">{cancelTarget?.destination}</span>? Any
+          pending or accepted bookings on this commute will also be cancelled.
+        </p>
+      </Modal>
+    </AppLayout>
   );
 }
