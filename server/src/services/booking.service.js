@@ -1,6 +1,26 @@
 const prisma = require("../config/db");
 const ApiError = require("../utils/ApiError");
-const { COMMUTE_STATUS, BOOKING_STATUS, NOTIFICATION_TYPE } = require("../config/constants");
+const {
+  COMMUTE_STATUS,
+  BOOKING_STATUS,
+  CONTRIBUTION_PROPOSAL_STATUS,
+  NOTIFICATION_TYPE,
+} = require("../config/constants");
+
+// The most recent pending negotiation, attached to booking responses so both
+// participants can see it while accepting/declining the booking itself.
+const pendingProposalSelect = {
+  where: { status: CONTRIBUTION_PROPOSAL_STATUS.PENDING },
+  orderBy: { createdAt: "desc" },
+  take: 1,
+  select: {
+    id: true,
+    proposedBy: true,
+    amount: true,
+    status: true,
+    createdAt: true,
+  },
+};
 
 const notifySafely = async (payload) => {
   if (typeof prisma.notification?.create === "function") {
@@ -135,6 +155,7 @@ const getUserBookings = async (userId, filters = {}) => {
           avatarUrl: true,
         },
       },
+      contributionProposals: pendingProposalSelect,
     },
   });
 
@@ -167,6 +188,7 @@ const getBookingById = async (id, userId) => {
           avatarUrl: true,
         },
       },
+      contributionProposals: pendingProposalSelect,
     },
   });
 

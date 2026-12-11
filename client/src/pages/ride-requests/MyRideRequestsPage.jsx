@@ -167,6 +167,9 @@ export default function MyRideRequestsPage() {
                     RIDE_REQUEST_STATUS.OPEN,
                     RIDE_REQUEST_STATUS.OFFER_RECEIVED,
                   ].includes(req.status);
+                  const pendingOfferCount = (req.rideOffers || []).filter(
+                    (offer) => offer.status === RIDE_OFFER_STATUS.PENDING
+                  ).length;
                   return (
                     <RideRequestCard
                       key={req.id}
@@ -176,9 +179,15 @@ export default function MyRideRequestsPage() {
                         <>
                           <Link
                             to={`/ride-requests/${req.id}`}
-                            className="px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
+                            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition ${
+                              pendingOfferCount > 0
+                                ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                                : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700'
+                            }`}
                           >
-                            Offers & Matches
+                            {pendingOfferCount > 0
+                              ? `Review ${pendingOfferCount} Offer${pendingOfferCount === 1 ? '' : 's'} →`
+                              : 'Offers & Matches'}
                           </Link>
                           {canCancel && (
                             <button

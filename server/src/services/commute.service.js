@@ -1,6 +1,24 @@
 const prisma = require("../config/db");
 const ApiError = require("../utils/ApiError");
-const { COMMUTE_STATUS, BOOKING_STATUS } = require("../config/constants");
+const {
+  COMMUTE_STATUS,
+  BOOKING_STATUS,
+  CONTRIBUTION_PROPOSAL_STATUS,
+} = require("../config/constants");
+
+// Pending negotiation attached to each booking shown to the driver.
+const pendingProposalSelect = {
+  where: { status: CONTRIBUTION_PROPOSAL_STATUS.PENDING },
+  orderBy: { createdAt: "desc" },
+  take: 1,
+  select: {
+    id: true,
+    proposedBy: true,
+    amount: true,
+    status: true,
+    createdAt: true,
+  },
+};
 
 
 // Creates a new commute for the authenticated driver.
@@ -63,6 +81,7 @@ const getDriverCommutes = async (driverId, filters = {}) => {
               avatarUrl: true,
             },
           },
+          contributionProposals: pendingProposalSelect,
         },
       },
     },
@@ -101,6 +120,7 @@ const getCommuteById = async (id) => {
               avatarUrl: true,
             },
           },
+          contributionProposals: pendingProposalSelect,
         },
       },
     },

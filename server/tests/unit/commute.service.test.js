@@ -4,7 +4,7 @@
 const commuteService = require("../../src/services/commute.service");
 const prisma = require("../../src/config/db");
 const ApiError = require("../../src/utils/ApiError");
-const { COMMUTE_STATUS, BOOKING_STATUS } = require("../../src/config/constants");
+const { COMMUTE_STATUS, BOOKING_STATUS, CONTRIBUTION_PROPOSAL_STATUS } = require("../../src/config/constants");
 
 jest.mock("../../src/config/db", () => ({
   commute: {
@@ -103,6 +103,18 @@ describe("commute.service", () => {
                   name: true,
                   email: true,
                   avatarUrl: true,
+                },
+              },
+              contributionProposals: {
+                where: { status: CONTRIBUTION_PROPOSAL_STATUS.PENDING },
+                orderBy: { createdAt: "desc" },
+                take: 1,
+                select: {
+                  id: true,
+                  proposedBy: true,
+                  amount: true,
+                  status: true,
+                  createdAt: true,
                 },
               },
             },

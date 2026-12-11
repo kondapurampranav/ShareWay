@@ -3,6 +3,7 @@
 
 import { Link } from 'react-router-dom';
 import Badge from '../common/Badge';
+import PendingNegotiationNotice from '../common/PendingNegotiationNotice';
 import { formatDateTime, formatCurrency } from '../../utils/formatters';
 
 export default function BookingCard({ booking, role = 'passenger', actions }) {
@@ -45,6 +46,8 @@ export default function BookingCard({ booking, role = 'passenger', actions }) {
             </p>
           )}
         </div>
+
+        <PendingNegotiationNotice booking={booking} />
       </div>
 
       <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">

@@ -3,12 +3,17 @@
 
 import { Link } from 'react-router-dom';
 import Badge from '../common/Badge';
+import { RIDE_OFFER_STATUS } from '../../utils/constants';
 import { formatDateTime, formatCurrency } from '../../utils/formatters';
 
 export default function RideRequestCard({ rideRequest, actions, showPassenger = true }) {
   if (!rideRequest) return null;
 
   const offerCount = rideRequest.rideOffers?.length || 0;
+  const pendingOffers = (rideRequest.rideOffers || []).filter(
+    (offer) => offer.status === RIDE_OFFER_STATUS.PENDING
+  );
+  const latestPendingOffer = pendingOffers[0];
 
   return (
     <article className="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition p-5 flex flex-col justify-between gap-4">
@@ -47,6 +52,27 @@ export default function RideRequestCard({ rideRequest, actions, showPassenger = 
             💬 {offerCount} offer{offerCount === 1 ? '' : 's'}
           </span>
         </div>
+
+        {!showPassenger && pendingOffers.length > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+            <div className="font-bold">
+              💬 {pendingOffers.length} driver offer
+              {pendingOffers.length === 1 ? '' : 's'} awaiting your response
+            </div>
+            {latestPendingOffer?.driver?.name && (
+              <div className="mt-0.5">
+                Latest: {latestPendingOffer.driver.name} offered{' '}
+                {formatCurrency(latestPendingOffer.proposedContrib)} ·{' '}
+                <Link
+                  to={`/ride-requests/${rideRequest.id}`}
+                  className="font-bold underline hover:text-amber-950"
+                >
+                  Review →
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
 
         {rideRequest.notes && (
           <p className="text-xs text-gray-500 bg-gray-50/80 rounded-xl px-3 py-2 line-clamp-2">
