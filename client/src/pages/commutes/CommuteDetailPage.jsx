@@ -10,6 +10,7 @@ import Badge from '../../components/common/Badge';
 import Modal from '../../components/common/Modal';
 import UserCard from '../../components/cards/UserCard';
 import PendingNegotiationNotice from '../../components/common/PendingNegotiationNotice';
+import NegotiationOutcomeNotice from '../../components/common/NegotiationOutcomeNotice';
 import InputField from '../../components/forms/InputField';
 import SelectField from '../../components/forms/SelectField';
 import FormError from '../../components/forms/FormError';
@@ -414,6 +415,7 @@ export default function CommuteDetailPage() {
                         Booking ID: <span className="font-mono">{b.id.slice(0, 8)}</span>
                       </p>
                       <PendingNegotiationNotice booking={b} className="mt-2" />
+                      <NegotiationOutcomeNotice booking={b} className="mt-2" />
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">

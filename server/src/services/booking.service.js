@@ -7,10 +7,10 @@ const {
   NOTIFICATION_TYPE,
 } = require("../config/constants");
 
-// The most recent pending negotiation, attached to booking responses so both
-// participants can see it while accepting/declining the booking itself.
-const pendingProposalSelect = {
-  where: { status: CONTRIBUTION_PROPOSAL_STATUS.PENDING },
+// The most recent negotiation (pending or resolved), attached to booking
+// responses so both participants can see the current state and the outcome of
+// the last proposal. The UI filters by status to decide what to show.
+const latestProposalSelect = {
   orderBy: { createdAt: "desc" },
   take: 1,
   select: {
@@ -155,7 +155,7 @@ const getUserBookings = async (userId, filters = {}) => {
           avatarUrl: true,
         },
       },
-      contributionProposals: pendingProposalSelect,
+      contributionProposals: latestProposalSelect,
     },
   });
 
@@ -188,7 +188,7 @@ const getBookingById = async (id, userId) => {
           avatarUrl: true,
         },
       },
-      contributionProposals: pendingProposalSelect,
+      contributionProposals: latestProposalSelect,
     },
   });
 

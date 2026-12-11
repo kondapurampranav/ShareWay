@@ -10,6 +10,7 @@ import Badge from '../../components/common/Badge';
 import Modal from '../../components/common/Modal';
 import UserCard from '../../components/cards/UserCard';
 import PendingNegotiationNotice from '../../components/common/PendingNegotiationNotice';
+import NegotiationOutcomeNotice from '../../components/common/NegotiationOutcomeNotice';
 import FormError from '../../components/forms/FormError';
 import * as bookingService from '../../services/bookingService';
 import * as ratingService from '../../services/ratingService';
@@ -204,6 +205,7 @@ export default function BookingDetailPage() {
           </div>
 
           <PendingNegotiationNotice booking={booking} />
+          <NegotiationOutcomeNotice booking={booking} />
 
           {/* Action Bar */}
           <div className="pt-4 border-t border-gray-100 flex flex-wrap items-center gap-3">

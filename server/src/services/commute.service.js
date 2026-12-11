@@ -1,14 +1,10 @@
 const prisma = require("../config/db");
 const ApiError = require("../utils/ApiError");
-const {
-  COMMUTE_STATUS,
-  BOOKING_STATUS,
-  CONTRIBUTION_PROPOSAL_STATUS,
-} = require("../config/constants");
+const { COMMUTE_STATUS, BOOKING_STATUS } = require("../config/constants");
 
-// Pending negotiation attached to each booking shown to the driver.
-const pendingProposalSelect = {
-  where: { status: CONTRIBUTION_PROPOSAL_STATUS.PENDING },
+// Most recent negotiation (pending or resolved) attached to each booking shown
+// to the driver, so both the pending request and its outcome stay visible.
+const latestProposalSelect = {
   orderBy: { createdAt: "desc" },
   take: 1,
   select: {
@@ -81,7 +77,7 @@ const getDriverCommutes = async (driverId, filters = {}) => {
               avatarUrl: true,
             },
           },
-          contributionProposals: pendingProposalSelect,
+          contributionProposals: latestProposalSelect,
         },
       },
     },
@@ -120,7 +116,7 @@ const getCommuteById = async (id) => {
               avatarUrl: true,
             },
           },
-          contributionProposals: pendingProposalSelect,
+          contributionProposals: latestProposalSelect,
         },
       },
     },
