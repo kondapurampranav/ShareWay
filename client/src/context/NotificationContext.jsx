@@ -3,6 +3,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useAuth } from './AuthContext';
+import { getToken } from '../utils/tokenStorage';
 import * as notificationService from '../services/notificationService';
 
 const NotificationContext = createContext(null);
@@ -14,7 +15,7 @@ export function NotificationProvider({ children }) {
   const [loading, setLoading] = useState(false);
 
   const refreshUnread = useCallback(async (params = {}) => {
-    if (!localStorage.getItem('token')) {
+    if (!getToken()) {
       setNotifications([]);
       setUnreadCount(0);
       return null;

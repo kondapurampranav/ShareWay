@@ -38,6 +38,9 @@ jest.mock("../../src/config/db", () => {
       update: jest.fn(),
       updateMany: jest.fn(),
     },
+    contributionProposal: {
+      findFirst: jest.fn(),
+    },
   };
 
   mockPrisma.$transaction = jest.fn((arg) =>
@@ -66,6 +69,7 @@ describe("Commute Discovery & Booking API", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.contributionProposal.findFirst.mockResolvedValue(null);
 
     prisma.user.findUnique.mockImplementation(({ where }) => {
       if (where.id === passengerId) {

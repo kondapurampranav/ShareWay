@@ -7,41 +7,8 @@ import AppLayout from '../../components/common/AppLayout';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import FormError from '../../components/forms/FormError';
 import { useNotifications } from '../../context/NotificationContext';
-import { NOTIFICATION_TYPE } from '../../utils/constants';
+import { NOTIFICATION_TYPE_ICONS, getNotificationLink } from '../../utils/notificationLinks';
 import { timeAgo, getErrorMessage } from '../../utils/formatters';
-
-const TYPE_ICONS = {
-  [NOTIFICATION_TYPE.BOOKING_REQUEST]: '🎟️',
-  [NOTIFICATION_TYPE.BOOKING_ACCEPTED]: '✅',
-  [NOTIFICATION_TYPE.BOOKING_REJECTED]: '❌',
-  [NOTIFICATION_TYPE.BOOKING_CANCELLED]: '🚫',
-  [NOTIFICATION_TYPE.OFFER_RECEIVED]: '💬',
-  [NOTIFICATION_TYPE.OFFER_ACCEPTED]: '🤝',
-  [NOTIFICATION_TYPE.OFFER_REJECTED]: '↩️',
-  [NOTIFICATION_TYPE.CONTRIBUTION_PROPOSAL]: '💰',
-  [NOTIFICATION_TYPE.CONTRIBUTION_ACCEPTED]: '💚',
-  [NOTIFICATION_TYPE.CONTRIBUTION_REJECTED]: '💔',
-  [NOTIFICATION_TYPE.COMMUTE_REMINDER]: '⏰',
-  [NOTIFICATION_TYPE.TRIP_STATUS_UPDATE]: '🚗',
-};
-
-function getNotificationLink(notif) {
-  const meta = notif.metadata || {};
-  if (notif.type === NOTIFICATION_TYPE.CONTRIBUTION_PROPOSAL && meta.bookingId) {
-    const query = meta.proposalId ? `?proposalId=${meta.proposalId}` : '';
-    return { to: `/bookings/${meta.bookingId}/negotiate${query}`, label: 'Review Proposal →' };
-  }
-  if (meta.bookingId) {
-    return { to: `/bookings/${meta.bookingId}`, label: 'View Booking →' };
-  }
-  if (meta.rideRequestId) {
-    return { to: `/ride-requests/${meta.rideRequestId}`, label: 'View Ride Request →' };
-  }
-  if (meta.commuteId) {
-    return { to: `/commutes/${meta.commuteId}`, label: 'View Commute →' };
-  }
-  return null;
-}
 
 export default function NotificationsPage() {
   const {
@@ -142,7 +109,7 @@ export default function NotificationsPage() {
                       aria-hidden="true"
                       className="w-10 h-10 rounded-xl bg-white border border-gray-100 shadow-sm flex items-center justify-center text-lg shrink-0"
                     >
-                      {TYPE_ICONS[notif.type] || '🔔'}
+                      {NOTIFICATION_TYPE_ICONS[notif.type] || '🔔'}
                     </span>
 
                     <div className="min-w-0 space-y-1">

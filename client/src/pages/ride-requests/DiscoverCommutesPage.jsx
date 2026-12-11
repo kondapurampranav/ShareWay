@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AppLayout from '../../components/common/AppLayout';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
+import AttentionPanel from '../../components/common/AttentionPanel';
 import Modal from '../../components/common/Modal';
 import CommuteCard from '../../components/cards/CommuteCard';
 import RideRequestCard from '../../components/cards/RideRequestCard';
@@ -131,6 +132,8 @@ export default function DiscoverCommutesPage() {
         </div>
 
         {/* Mode Switcher Tabs */}
+        <AttentionPanel />
+
         <div className="flex flex-wrap gap-2">
           <button
             type="button"

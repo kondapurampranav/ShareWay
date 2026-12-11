@@ -1,6 +1,26 @@
 const prisma = require("../config/db");
 const ApiError = require("../utils/ApiError");
-const { COMMUTE_STATUS, BOOKING_STATUS, NOTIFICATION_TYPE } = require("../config/constants");
+const {
+  COMMUTE_STATUS,
+  BOOKING_STATUS,
+  CONTRIBUTION_PROPOSAL_STATUS,
+  NOTIFICATION_TYPE,
+} = require("../config/constants");
+
+// The most recent negotiation (pending or resolved), attached to booking
+// responses so both participants can see the current state and the outcome of
+// the last proposal. The UI filters by status to decide what to show.
+const latestProposalSelect = {
+  orderBy: { createdAt: "desc" },
+  take: 1,
+  select: {
+    id: true,
+    proposedBy: true,
+    amount: true,
+    status: true,
+    createdAt: true,
+  },
+};
 
 const notifySafely = async (payload) => {
   if (typeof prisma.notification?.create === "function") {
@@ -135,6 +155,7 @@ const getUserBookings = async (userId, filters = {}) => {
           avatarUrl: true,
         },
       },
+      contributionProposals: latestProposalSelect,
     },
   });
 
@@ -167,6 +188,7 @@ const getBookingById = async (id, userId) => {
           avatarUrl: true,
         },
       },
+      contributionProposals: latestProposalSelect,
     },
   });
 
@@ -204,12 +226,35 @@ const updateBookingStatus = async (id, userId, newStatus) => {
       throw ApiError.badRequest(`Only PENDING bookings can be accepted (current: ${booking.status})`);
     }
 
+    // A booking cannot be accepted while the contribution is still being negotiated.
+    const pendingProposal = await prisma.contributionProposal.findFirst({
+      where: { bookingId: id, status: CONTRIBUTION_PROPOSAL_STATUS.PENDING },
+    });
+
+    if (pendingProposal) {
+      throw ApiError.conflict(
+        "Resolve the pending contribution negotiation before accepting this booking"
+      );
+    }
+
     // Friendly pre-check; the conditional updates inside the transaction are the real guard.
     if (booking.commute && booking.commute.availableSeats < booking.seatsBooked) {
       throw ApiError.badRequest("Not enough available seats to accept this booking");
     }
 
     const updatedBooking = await prisma.$transaction(async (tx) => {
+      // Re-check inside the transaction so a proposal created during acceptance
+      // also blocks the status change.
+      const pendingProposalInTx = await tx.contributionProposal.findFirst({
+        where: { bookingId: id, status: CONTRIBUTION_PROPOSAL_STATUS.PENDING },
+      });
+
+      if (pendingProposalInTx) {
+        throw ApiError.conflict(
+          "Resolve the pending contribution negotiation before accepting this booking"
+        );
+      }
+
       // Claim PENDING -> ACCEPTED atomically so concurrent accepts cannot both succeed.
       const statusClaim = await tx.booking.updateMany({
         where: { id, status: BOOKING_STATUS.PENDING },

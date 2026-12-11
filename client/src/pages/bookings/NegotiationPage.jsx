@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import AppLayout from '../../components/common/AppLayout';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import Badge from '../../components/common/Badge';
+import NegotiationOutcomeNotice from '../../components/common/NegotiationOutcomeNotice';
 import InputField from '../../components/forms/InputField';
 import FormError from '../../components/forms/FormError';
 import * as bookingService from '../../services/bookingService';
@@ -16,6 +17,7 @@ import {
   CONTRIBUTION_PROPOSAL_STATUS,
   NOTIFICATION_TYPE,
 } from '../../utils/constants';
+import { getPendingProposal } from '../../utils/bookingProposals';
 import { formatCurrency, formatDateTime, getErrorMessage } from '../../utils/formatters';
 
 export default function NegotiationPage() {
@@ -47,17 +49,29 @@ export default function NegotiationPage() {
       setBooking(b);
       setProposalAmount(String(Number(b?.agreedContribution ?? 0)));
 
-      // 1. Check if backend embedded contributionProposals directly
-      const embeddedPending = (b?.contributionProposals || []).find(
-        (p) => p.status === CONTRIBUTION_PROPOSAL_STATUS.PENDING
-      );
+      // 1. Backend attaches the most recent proposal (any status). If it is
+      // still pending, show it as either "waiting" (proposer) or "act" (respondent).
+      const embeddedLatest = (b?.contributionProposals || [])[0] || null;
+      const embeddedPending =
+        embeddedLatest?.status === CONTRIBUTION_PROPOSAL_STATUS.PENDING
+          ? embeddedLatest
+          : null;
+
       if (embeddedPending) {
-        setIncomingProposal({
+        const proposalView = {
           id: embeddedPending.id,
           amount: embeddedPending.amount,
           proposedBy: embeddedPending.proposedBy,
+          status: embeddedPending.status,
           createdAt: embeddedPending.createdAt,
-        });
+        };
+        if (embeddedPending.proposedBy === user?.id) {
+          setSubmittedProposal(proposalView);
+          setIncomingProposal(null);
+        } else {
+          setIncomingProposal(proposalView);
+          setSubmittedProposal(null);
+        }
         return;
       }
 
@@ -111,7 +125,7 @@ export default function NegotiationPage() {
     } finally {
       setLoading(false);
     }
-  }, [bookingId, queryProposalId]);
+  }, [bookingId, queryProposalId, user?.id]);
 
   useEffect(() => {
     loadNegotiationState();
@@ -150,14 +164,11 @@ export default function NegotiationPage() {
 
     try {
       setResponding(true);
-      const res = await bookingService.respondContribution(bookingId, incomingProposal.id, status);
-      const result = res.data?.data;
+      await bookingService.respondContribution(bookingId, incomingProposal.id, status);
       setIncomingProposal(null);
-      if (result?.booking) {
-        setBooking((prev) => ({ ...prev, ...result.booking }));
-      } else {
-        await loadNegotiationState();
-      }
+      // Reload so the resolved proposal (and updated agreed contribution) is
+      // reflected on both participants' screens.
+      await loadNegotiationState();
       setSuccessMsg(
         status === CONTRIBUTION_PROPOSAL_STATUS.ACCEPTED
           ? 'Proposal accepted! Agreed contribution has been updated.'
@@ -187,6 +198,7 @@ export default function NegotiationPage() {
   }
 
   const canNegotiate = [BOOKING_STATUS.PENDING, BOOKING_STATUS.ACCEPTED].includes(booking.status);
+  const hasPendingProposal = Boolean(getPendingProposal(booking));
   const canRespondIncoming =
     Boolean(incomingProposal) &&
     (!incomingProposal.proposedBy || incomingProposal.proposedBy !== user?.id);
@@ -242,6 +254,9 @@ export default function NegotiationPage() {
             ✓ {successMsg}
           </div>
         )}
+
+        {/* Result of the proposer's last negotiation */}
+        <NegotiationOutcomeNotice booking={booking} />
 
         {/* Incoming Proposal to Respond To */}
         {canRespondIncoming && canNegotiate && (
@@ -300,7 +315,17 @@ export default function NegotiationPage() {
         )}
 
         {/* Propose New Amount Form */}
-        {canNegotiate ? (
+        {!canNegotiate ? (
+          <div className="p-5 rounded-2xl bg-gray-100 border border-gray-200 text-sm text-gray-600">
+            Contribution negotiation is closed because this booking is{' '}
+            <span className="font-semibold">{booking.status}</span>.
+          </div>
+        ) : hasPendingProposal ? (
+          <div className="p-5 rounded-2xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
+            A negotiation is already in progress. Resolve the current proposal before proposing a
+            new amount.
+          </div>
+        ) : (
           <section className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 sm:p-8">
             <h2 className="text-lg font-bold text-gray-900 mb-1">Propose a Contribution</h2>
             <p className="text-xs text-gray-500 mb-5">
@@ -337,11 +362,6 @@ export default function NegotiationPage() {
               </div>
             </form>
           </section>
-        ) : (
-          <div className="p-5 rounded-2xl bg-gray-100 border border-gray-200 text-sm text-gray-600">
-            Contribution negotiation is closed because this booking is{' '}
-            <span className="font-semibold">{booking.status}</span>.
-          </div>
         )}
       </div>
     </AppLayout>

@@ -5,7 +5,11 @@
 const bookingService = require("../../src/services/booking.service");
 const prisma = require("../../src/config/db");
 const ApiError = require("../../src/utils/ApiError");
-const { COMMUTE_STATUS, BOOKING_STATUS } = require("../../src/config/constants");
+const {
+  COMMUTE_STATUS,
+  BOOKING_STATUS,
+  CONTRIBUTION_PROPOSAL_STATUS,
+} = require("../../src/config/constants");
 
 jest.mock("../../src/config/db", () => {
   const mockPrisma = {
@@ -21,6 +25,9 @@ jest.mock("../../src/config/db", () => {
       findMany: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
+    },
+    contributionProposal: {
+      findFirst: jest.fn(),
     },
   };
 
@@ -40,6 +47,8 @@ describe("booking.service", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    // Default: no pending negotiation unless a test sets one explicitly.
+    prisma.contributionProposal.findFirst.mockResolvedValue(null);
   });
 
   describe("createBooking", () => {
@@ -193,6 +202,32 @@ describe("booking.service", () => {
         data: { availableSeats: { decrement: 1 } },
       });
       expect(result.status).toBe(BOOKING_STATUS.ACCEPTED);
+    });
+
+    test("blocks acceptance while a contribution negotiation is pending", async () => {
+      const mockBooking = {
+        id: mockBookingId,
+        commuteId: mockCommuteId,
+        driverId: mockDriverId,
+        passengerId: mockPassengerId,
+        seatsBooked: 1,
+        status: BOOKING_STATUS.PENDING,
+      };
+
+      prisma.booking.findUnique.mockResolvedValue(mockBooking);
+      prisma.contributionProposal.findFirst.mockResolvedValue({
+        id: "proposal-uuid-777",
+        status: CONTRIBUTION_PROPOSAL_STATUS.PENDING,
+      });
+
+      await expect(
+        bookingService.updateBookingStatus(mockBookingId, mockDriverId, BOOKING_STATUS.ACCEPTED)
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        message: "Resolve the pending contribution negotiation before accepting this booking",
+      });
+
+      expect(prisma.booking.updateMany).not.toHaveBeenCalled();
     });
 
     test("rejects acceptance when another request claimed the last seats first", async () => {

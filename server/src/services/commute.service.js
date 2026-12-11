@@ -2,6 +2,20 @@ const prisma = require("../config/db");
 const ApiError = require("../utils/ApiError");
 const { COMMUTE_STATUS, BOOKING_STATUS } = require("../config/constants");
 
+// Most recent negotiation (pending or resolved) attached to each booking shown
+// to the driver, so both the pending request and its outcome stay visible.
+const latestProposalSelect = {
+  orderBy: { createdAt: "desc" },
+  take: 1,
+  select: {
+    id: true,
+    proposedBy: true,
+    amount: true,
+    status: true,
+    createdAt: true,
+  },
+};
+
 
 // Creates a new commute for the authenticated driver.
 const createCommute = async (driverId, commuteData) => {
@@ -54,6 +68,16 @@ const getDriverCommutes = async (driverId, filters = {}) => {
           status: true,
           seatsBooked: true,
           agreedContribution: true,
+          createdAt: true,
+          passenger: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              avatarUrl: true,
+            },
+          },
+          contributionProposals: latestProposalSelect,
         },
       },
     },
@@ -84,6 +108,15 @@ const getCommuteById = async (id) => {
           seatsBooked: true,
           agreedContribution: true,
           createdAt: true,
+          passenger: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              avatarUrl: true,
+            },
+          },
+          contributionProposals: latestProposalSelect,
         },
       },
     },
