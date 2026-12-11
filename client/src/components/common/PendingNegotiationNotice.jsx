@@ -17,7 +17,7 @@ export default function PendingNegotiationNotice({ booking, className = '' }) {
   const author = isYours ? 'You' : isPassengerProposal ? 'Passenger' : 'Driver';
   const hint = isYours
     ? 'Waiting for the other participant to respond.'
-    : 'Review this before accepting or rejecting the booking.';
+    : 'Respond to this proposal before the booking can be accepted.';
   const query = proposal.id ? `?proposalId=${proposal.id}` : '';
 
   return (

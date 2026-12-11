@@ -17,6 +17,7 @@ import * as commuteService from '../../services/commuteService';
 import * as bookingService from '../../services/bookingService';
 import * as ratingService from '../../services/ratingService';
 import { COMMUTE_STATUS, BOOKING_STATUS } from '../../utils/constants';
+import { getPendingProposal } from '../../utils/bookingProposals';
 import { formatDateTime, formatCurrency, getErrorMessage } from '../../utils/formatters';
 
 export default function CommuteDetailPage() {
@@ -420,9 +421,16 @@ export default function CommuteDetailPage() {
                         <>
                           <button
                             type="button"
-                            disabled={actionBusyId === b.id}
+                            disabled={
+                              actionBusyId === b.id || Boolean(getPendingProposal(b))
+                            }
+                            title={
+                              getPendingProposal(b)
+                                ? 'Respond to the pending negotiation first'
+                                : undefined
+                            }
                             onClick={() => handleBookingStatus(b.id, BOOKING_STATUS.ACCEPTED)}
-                            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition disabled:opacity-60"
+                            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition disabled:opacity-60 disabled:cursor-not-allowed"
                           >
                             Accept
                           </button>

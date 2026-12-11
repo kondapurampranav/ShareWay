@@ -10,6 +10,7 @@ import BookingCard from '../../components/cards/BookingCard';
 import FormError from '../../components/forms/FormError';
 import { useBookings } from '../../hooks/useBookings';
 import { BOOKING_STATUS } from '../../utils/constants';
+import { getPendingProposal } from '../../utils/bookingProposals';
 import { getErrorMessage } from '../../utils/formatters';
 
 const STATUS_TABS = [
@@ -138,6 +139,7 @@ export default function MyBookingsPage() {
               const canNegotiate = [BOOKING_STATUS.PENDING, BOOKING_STATUS.ACCEPTED].includes(
                 b.status
               );
+              const hasPendingNegotiation = Boolean(getPendingProposal(b));
               return (
                 <BookingCard
                   key={b.id}
@@ -149,9 +151,14 @@ export default function MyBookingsPage() {
                         <>
                           <button
                             type="button"
-                            disabled={busyId === b.id}
+                            disabled={busyId === b.id || hasPendingNegotiation}
+                            title={
+                              hasPendingNegotiation
+                                ? 'Respond to the pending negotiation first'
+                                : undefined
+                            }
                             onClick={() => handleStatusUpdate(b.id, BOOKING_STATUS.ACCEPTED)}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition disabled:opacity-60"
+                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition disabled:opacity-60 disabled:cursor-not-allowed"
                           >
                             Accept
                           </button>

@@ -14,6 +14,7 @@ import FormError from '../../components/forms/FormError';
 import * as bookingService from '../../services/bookingService';
 import * as ratingService from '../../services/ratingService';
 import { BOOKING_STATUS } from '../../utils/constants';
+import { getPendingProposal } from '../../utils/bookingProposals';
 import { formatDateTime, formatCurrency, getErrorMessage } from '../../utils/formatters';
 
 export default function BookingDetailPage() {
@@ -107,6 +108,7 @@ export default function BookingDetailPage() {
   const counterpart = isDriver ? booking.passenger : booking.commute?.driver;
   const counterpartId = isDriver ? booking.passengerId : booking.driverId;
   const canNegotiate = [BOOKING_STATUS.PENDING, BOOKING_STATUS.ACCEPTED].includes(booking.status);
+  const hasPendingNegotiation = Boolean(getPendingProposal(booking));
 
   return (
     <AppLayout maxWidth="max-w-4xl">
@@ -209,9 +211,14 @@ export default function BookingDetailPage() {
               <>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || hasPendingNegotiation}
+                  title={
+                    hasPendingNegotiation
+                      ? 'Respond to the pending negotiation first'
+                      : undefined
+                  }
                   onClick={() => handleUpdateStatus(BOOKING_STATUS.ACCEPTED)}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm disabled:opacity-60"
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   Accept Booking
                 </button>
