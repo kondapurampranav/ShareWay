@@ -1,101 +1,172 @@
-# 🚗 Verified Community Carpooling Platform
+ShareWay
 
-A community-based carpooling platform for sharing existing or planned journeys and their associated travel costs.
+Better Commutes, Stronger Communities.
 
----
+ShareWay is a verified community-based carpooling platform designed to connect people travelling along similar routes within trusted communities such as colleges, universities, technology parks and residential communities.
 
-## Tech Stack
+The platform enables members to share their existing or planned journeys, find suitable travel companions and split commuting expenses through a transparent contribution-sharing system.
 
-| Layer | Technology |
-|---|---|
-| Frontend | React + Vite + Tailwind CSS (JavaScript) |
-| Backend | Node.js + Express.js (JavaScript) |
-| Database | MySQL + Prisma ORM |
-| Auth | JWT + bcrypt |
+Unlike conventional ride-hailing services, ShareWay focuses on community-driven mobility rather than commercial transportation. Its goal is to make everyday commuting more affordable, convenient and sustainable.
 
----
+Features
 
-## Team Module Map
+* Community-Based Access: Verified membership ensures that only eligible community members can participate.
+* Driver Commutes: Members can publish journeys with origin, destination, departure time and available seats.
+* Ride Discovery and Matching: Passengers can discover suitable commutes based on their travel requirements.
+* Passenger Ride Requests: Members can publish travel requirements when looking for a ride.
+* Contribution Negotiation: Drivers and passengers can propose and agree on fair travel contributions.
+* Booking Management: Manage ride requests, booking confirmations, cancellations and seat availability.
+* Notifications: Receive updates about booking activities and contribution proposals.
+* Ratings and Reports: Promote accountability and trust within the community.
+* Role-Based Access Control: Separate permissions for members, community administrators and platform administrators.
 
-| Member | Domain |
-|---|---|
-| Member 1 | Auth · Community · Shared Foundations |
-| Member 2 | Driver Commutes · Recurring Schedules · Matching |
-| Member 3 | Passenger Requests · Bookings · Contribution Negotiation |
-| Member 4 | Notifications · Ratings · Reports · Admin Dashboard |
+Tech Stack
 
----
+Layer	Technology
+Frontend	React.js, Vite, Tailwind CSS
+Frontend Language	JavaScript
+Backend	Node.js, Express.js
+Backend Language	JavaScript
+Database	MySQL
+ORM	Prisma
+Authentication	JWT, bcrypt
+API Testing	Postman
+Version Control	Git and GitHub
 
-## Getting Started
+User Roles
 
-### Prerequisites
-- Node.js >= 18
-- MySQL 8+
-- npm
+Role	Responsibilities
+MEMBER	Publish commutes, discover rides, request bookings and negotiate contributions.
+COMMUNITY_ADMIN	Manage and monitor activities within their respective communities.
+PLATFORM_ADMIN	Oversee platform-level operations, communities and administrative activities.
 
-### 1. Clone and install
+Team Module Distribution
 
-```bash
-# Backend
+The project is developed collaboratively by a team of four members, with responsibilities divided into the following domains.
+
+Member	Module	Responsibilities
+Member 1	Authentication, Community and Shared Foundations	Authentication, authorization, community management and shared infrastructure.
+Member 2	Driver Commutes, Recurring Schedules and Matching	Commute management, recurring journeys and passenger-driver matching.
+Member 3	Passenger Requests, Bookings and Contribution Negotiation	Ride requests, booking workflows, seat management and contribution proposals.
+Member 4	Notifications, Ratings, Reports and Admin Dashboard	Notifications, user ratings, reporting system and administrative dashboard.
+
+Shared File Ownership and Rules
+
+Certain files affect multiple modules and require coordination before modification.
+
+File	Owner	Modification Rules
+server/prisma/schema.prisma	All (Lead: Member 1)	PR required; all four members must review.
+server/src/config/constants.js	Member 1	PR required; notify all members.
+server/src/middleware/	Member 1	PR required.
+server/src/utils/	Member 1	Discuss shared changes before modification.
+client/src/context/AuthContext.jsx	Member 1	PR required.
+client/src/services/api.js	Member 1	PR required.
+
+Before Implementing Feature Modules
+
+The team must agree on the following shared foundations:
+
+1. Database Schema: prisma/schema.prisma — entities, relationships, constraints and enums.
+2. Application Constants: server/src/config/constants.js — shared status values and application constants.
+3. API Response Format: ApiError.js and ApiResponse.js — consistent error and success responses.
+4. JWT Payload Structure: Standardize authentication claims (userId, role, communityId) across the application.
+
+Getting Started
+
+Prerequisites
+
+* Node.js >= 18
+* MySQL 8+
+* npm
+
+1. Clone the Repository
+
+git clone <repository-url>
+cd ShareWay
+
+2. Install Dependencies
+
+Backend:
+
 cd server
 npm install
 
-# Frontend
+Frontend:
+
 cd ../client
 npm install
-```
 
-### 2. Configure environment
+3. Configure Environment Variables
 
-```bash
-# server/.env
-cp server/.env.example server/.env
-# Fill in DATABASE_URL and JWT_SECRET
+Backend:
 
-# client/.env
-cp client/.env.example client/.env
-```
-
-> If port `5000` is already in use (macOS AirPlay Receiver commonly uses it), pick a free port
-> such as `5001`, then set `PORT=5001` in `server/.env` and
-> `VITE_API_BASE_URL=http://localhost:5001/api` in `client/.env`.
-
-### 3. Database setup
-
-```bash
 cd server
+cp .env.example .env
+
+Configure server/.env:
+
+DATABASE_URL="mysql://USER:PASSWORD@localhost:3306/shareway"
+JWT_SECRET="your_secret_key"
+PORT=5000
+
+Frontend:
+
+cd client
+cp .env.example .env
+
+Configure client/.env:
+
+VITE_API_BASE_URL=http://localhost:5000/api
+
+Replace the example database credentials and secrets with your local configuration.
+
+Note: If port 5000 is already occupied, use another available port, such as 5001, and update both the backend PORT and frontend VITE_API_BASE_URL accordingly.
+
+4. Database Setup
+
+Navigate to the backend directory:
+
+cd server
+
+Run Prisma migrations:
+
 npx prisma migrate dev --name init
+
+Seed the database:
+
 npx prisma db seed
-```
 
-### 4. Run in development
+5. Run the Application
 
-```bash
-# Terminal 1 — Backend (http://localhost:5000)
-cd server && npm run dev
+Start the backend:
 
-# Terminal 2 — Frontend (http://localhost:5173)
-cd client && npm run dev
-```
+cd server
+npm run dev
 
----
+Start the frontend in another terminal:
 
-## Shared File Rules
+cd client
+npm run dev
 
-| File | Owner | Rule |
-|---|---|---|
-| `server/prisma/schema.prisma` | All (lead: Member 1) | PR required, all 4 review |
-| `server/src/config/constants.js` | Member 1 | PR + notify all |
-| `server/src/middleware/` | Member 1 | PR required |
-| `server/src/utils/` | Member 1 | PR + discussion |
-| `client/src/context/AuthContext.jsx` | Member 1 | PR required |
-| `client/src/services/api.js` | Member 1 | PR required |
+Application URLs:
 
----
+Service	URL
+Frontend	http://localhost:5173
+Backend	http://localhost:5000
 
-## Before Writing Feature Code — Agree On:
-1. `prisma/schema.prisma` — all entities and relationships
-2. `server/src/config/constants.js` — all status enums
-3. `server/src/utils/ApiError.js` + `ApiResponse.js` — unified response format
-4. JWT payload structure (`userId`, `role`, `communityId`)
-# ShareWay
+Development Principles
+
+* Community membership verification is central to platform access.
+* Users can only modify resources they own or have appropriate administrative permissions for.
+* Booking operations must maintain accurate seat availability.
+* Concurrent booking requests must be handled safely using database transactions.
+* Contribution negotiation must follow an explicit acceptance/rejection workflow.
+* Authentication and authorization must be enforced on the backend, not just the frontend.
+
+Project Vision
+
+ShareWay aims to make daily commuting more affordable and accessible by utilizing existing travel capacity within trusted communities.
+
+By connecting people with similar destinations and travel schedules, the platform encourages cost sharing, stronger community relationships and more efficient use of available transportation.
+
+ShareWay — Better Commutes, Stronger Communities.
